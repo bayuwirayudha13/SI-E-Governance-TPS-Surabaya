@@ -16,6 +16,7 @@ import {
   IconMap,
   IconCheck,
   IconCalendar,
+  IconInfo,
 } from "./common/AppIcons";
 
 const API_BASE = API_BASE_URL;
@@ -203,6 +204,13 @@ export default function SuperadminPanel({
       } catch {}
     })();
   }, []);
+
+  // Reload laporan when activeMenu changes to "laporan"
+  useEffect(() => {
+    if (activeMenu === "laporan") {
+      loadLaporan();
+    }
+  }, [activeMenu]);
 
   // Fetch TPS data from API - handled by loadTps() in initial useEffect
 
@@ -422,10 +430,8 @@ export default function SuperadminPanel({
       const response = await fetch(`${API_BASE}/api/laporan/`);
       if (response.ok) {
         const data = await response.json();
-        if (Array.isArray(data) && data.length > 0) {
-          setLaporanList(data);
-          return;
-        }
+        setLaporanList(Array.isArray(data) ? data : []);
+        return;
       }
     } catch (err) {
       console.error("Load laporan API error:", err);
@@ -443,32 +449,7 @@ export default function SuperadminPanel({
     } catch (err) {
       console.error("Load laporan localStorage error:", err);
     }
-    setLaporanList([
-      {
-        id: 101,
-        tps_nama: "TPS PRINGADI",
-        jenis_laporan: "Penuh",
-        deskripsi: "Kontainer meluber ke badan jalan, bau menyengat.",
-        status_tindak_lanjut: "Menunggu",
-        tanggal_lapor: "10 menit lalu",
-      },
-      {
-        id: 102,
-        tps_nama: "TPS KEPUTRAN",
-        jenis_laporan: "Rusak",
-        deskripsi: "Roda kontainer patah dan penutup tidak bisa dibuka.",
-        status_tindak_lanjut: "Proses",
-        tanggal_lapor: "35 menit lalu",
-      },
-      {
-        id: 103,
-        tps_nama: "TPS KALISARI",
-        jenis_laporan: "Penuh",
-        deskripsi: "Tumpukan sampah plastik memenuhi bak kontainer.",
-        status_tindak_lanjut: "Menunggu",
-        tanggal_lapor: "1 jam lalu",
-      },
-    ]);
+    setLaporanList([]);
   };
 
   const handleDispatchTruck = (tps) => {
@@ -489,6 +470,43 @@ export default function SuperadminPanel({
       `Laporan aduan #${id} berhasil divalidasi dan ditandai selesai ditangani.`,
     );
     setTimeout(() => setSuccess(""), 4500);
+  };
+
+  const handleUpdateLaporanStatus = async (id) => {
+    try {
+      const token = getToken();
+      const report = laporanList.find((r) => r.id === id);
+      const currentStatus = report?.status_tindak_lanjut || "Belum Ditindaklanjuti";
+      const newStatus = currentStatus === "Belum Ditindaklanjuti" ? "Diproses" : "Selesai";
+
+      const response = await fetch(
+        `${API_BASE}/api/laporan/${id}/status?admin_id=${currentUser?.id || 1}`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            status_tindak_lanjut: newStatus,
+          }),
+        },
+      );
+
+      if (!response.ok) throw new Error("Gagal update status");
+
+      setLaporanList((prev) =>
+        prev.map((item) =>
+          item.id === id ? { ...item, status_tindak_lanjut: newStatus } : item,
+        ),
+      );
+      setSuccess(`Laporan #${id} status diubah ke "${newStatus}".`);
+      setTimeout(() => setSuccess(""), 4500);
+    } catch (err) {
+      console.error("Update laporan status error:", err);
+      setError("Gagal memperbarui status laporan.");
+      setTimeout(() => setError(""), 4000);
+    }
   };
 
   const loadTps = async () => {
@@ -1102,7 +1120,10 @@ export default function SuperadminPanel({
         method: "DELETE",
         headers: { Authorization: `Bearer ${token}` },
       });
-      if (!response.ok) throw new Error("Gagal menghapus pengguna");
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({}));
+        throw new Error(errData.detail || "Gagal menghapus pengguna");
+      }
       setSuccess("Pengguna berhasil dihapus");
       loadUsers();
     } catch (err) {
@@ -1481,6 +1502,18 @@ export default function SuperadminPanel({
 
             <button
               type="button"
+              className={`drawer-item ${activeMenu === "laporan" ? "active" : ""}`}
+              onClick={() => {
+                setActiveMenu("laporan");
+                setMobileDrawerOpen(false);
+              }}
+            >
+              <span className="drawer-icon"><IconMegaphone size={19} /></span>
+              <span className="drawer-label">Laporan Warga</span>
+            </button>
+
+            <button
+              type="button"
               className={`drawer-item ${activeMenu === "settings" ? "active" : ""}`}
               onClick={() => {
                 setActiveMenu("settings");
@@ -1741,6 +1774,16 @@ export default function SuperadminPanel({
 
             <button
               type="button"
+              className={`admin-nav-item ${activeMenu === "laporan" ? "active" : ""}`}
+              onClick={() => setActiveMenu("laporan")}
+              title="Laporan Warga"
+            >
+              <IconMegaphone size={18} />
+              {!isSidebarCollapsed && <span>Laporan Warga</span>}
+            </button>
+
+            <button
+              type="button"
               className={`admin-nav-item ${activeMenu === "pengaturan" ? "active" : ""}`}
               onClick={() => setActiveMenu("pengaturan")}
               title="Pengaturan"
@@ -1827,6 +1870,7 @@ export default function SuperadminPanel({
               {activeMenu === "tps" && "Kelola TPS"}
               {activeMenu === "monitoring-tps" && "Verifikasi Monitoring TPS"}
               {activeMenu === "jadwal" && "Jadwal Pengambilan Sampah"}
+              {activeMenu === "laporan" && "Laporan Warga"}
               {activeMenu === "pengaturan" && "Pengaturan Website"}
             </h1>
             <div className="admin-page-date">{getCurrentDate()}</div>
@@ -2159,10 +2203,16 @@ export default function SuperadminPanel({
                   >
                     <div className="stat-card-header">
                       <div
-                        className="stat-icon-wrap icon-orange"
-                        style={{ background: "#fee2e2", color: "#dc2626" }}
+                        className="stat-icon-wrap"
+                        style={{
+                          background: "#e0e7ff",
+                          color: "#4f46e5",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                        }}
                       >
-                        ℹ️
+                        <IconInfo size={20} />
                       </div>
                       <span
                         style={{
@@ -3757,6 +3807,122 @@ export default function SuperadminPanel({
                         </td>
                       </tr>
                     ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* LAPORAN WARGA */}
+        {activeMenu === "laporan" && (
+          <div className="admin-content-view">
+            <div className="admin-card full-table-card">
+              <div className="table-header-row">
+                <h3 className="admin-card-title">Laporan Warga</h3>
+              </div>
+              <div className="admin-table-wrap">
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th>WAKTU</th>
+                      <th>PELAPOR</th>
+                      <th>TPS</th>
+                      <th>KATEGORI</th>
+                      <th>DESKRIPSI</th>
+                      <th>STATUS</th>
+                      <th>AKSI</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {laporanList.length === 0 ? (
+                      <tr>
+                        <td colSpan="7" style={{ textAlign: 'center', padding: '40px', color: '#94a3b8' }}>
+                          Tidak ada laporan warga
+                        </td>
+                      </tr>
+                    ) : (
+                      laporanList.map((l) => (
+                        <tr key={l.id}>
+                          <td className="text-muted">
+                            {l.tanggal_lapor ? new Date(l.tanggal_lapor).toLocaleString('id-ID') : '-'}
+                          </td>
+                          <td>
+                            <div style={{ fontWeight: 600 }}>{l.nama_pelapor || '-'}</div>
+                            {l.no_hp_pelapor && (
+                              <div style={{ fontSize: '0.76rem', color: '#64748b' }}>{l.no_hp_pelapor}</div>
+                            )}
+                          </td>
+                          <td style={{ fontWeight: 600 }}>{l.tps_nama || 'TPS #' + l.tps_id}</td>
+                          <td>
+                            <span
+                              style={{
+                                display: 'inline-block',
+                                padding: '2px 8px',
+                                borderRadius: '999px',
+                                fontSize: '0.72rem',
+                                fontWeight: 700,
+                                background:
+                                  l.jenis_laporan === 'Penuh' ? '#fee2e2' :
+                                  l.jenis_laporan === 'Rusak' ? '#fef3c7' :
+                                  l.jenis_laporan === 'Tidak Terawat' ? '#e0e7ff' : '#f3f4f6',
+                                color:
+                                  l.jenis_laporan === 'Penuh' ? '#dc2626' :
+                                  l.jenis_laporan === 'Rusak' ? '#d97706' :
+                                  l.jenis_laporan === 'Tidak Terawat' ? '#4f46e5' : '#374151',
+                              }}
+                            >
+                              {l.jenis_laporan}
+                            </span>
+                          </td>
+                          <td style={{ maxWidth: '300px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {l.deskripsi || '-'}
+                          </td>
+                          <td>
+                            <span
+                              style={{
+                                display: 'inline-block',
+                                padding: '2px 8px',
+                                borderRadius: '999px',
+                                fontSize: '0.72rem',
+                                fontWeight: 700,
+                                background:
+                                  l.status_tindak_lanjut === 'Selesai' ? '#dcfce7' :
+                                  l.status_tindak_lanjut === 'Diproses' ? '#fef3c7' : '#fee2e2',
+                                color:
+                                  l.status_tindak_lanjut === 'Selesai' ? '#166534' :
+                                  l.status_tindak_lanjut === 'Diproses' ? '#d97706' : '#dc2626',
+                              }}
+                            >
+                              {l.status_tindak_lanjut}
+                            </span>
+                          </td>
+                          <td>
+                            {l.status_tindak_lanjut !== 'Selesai' && (
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateLaporanStatus(l.id)}
+                                style={{
+                                  padding: '6px 12px',
+                                  background: '#059669',
+                                  color: '#fff',
+                                  border: 'none',
+                                  borderRadius: '6px',
+                                  fontSize: '0.78rem',
+                                  fontWeight: 600,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                {l.status_tindak_lanjut === 'Diproses' ? 'Selesai' : 'Proses'}
+                              </button>
+                            )}
+                            {l.status_tindak_lanjut === 'Selesai' && (
+                              <span style={{ color: '#16a34a', fontSize: '0.78rem', fontWeight: 600 }}>✓ Selesai</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>

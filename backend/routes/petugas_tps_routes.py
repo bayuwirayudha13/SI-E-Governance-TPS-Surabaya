@@ -1,6 +1,10 @@
+import os
+import math
+
 from typing import List, Optional
 from datetime import datetime
 from uuid import uuid4
+from core.supabase import supabase
 
 from core.database import get_db
 from core.security import (
@@ -41,14 +45,19 @@ from services.tps_monitoring_report_service import (
     get_tps_monitoring_reports_by_tps_id,
     reject_tps_monitoring_report,
 )
-from sqlalchemy.orm import Session
-import os
+if os.getenv("VERCEL"):
+    UPLOAD_DIR = "/tmp/uploads/monitoring"
+else:
+    UPLOAD_DIR = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        "uploads",
+        "monitoring"
+    )
+
 import math
 
 router = APIRouter(prefix="/petugas-tps", tags=["Petugas TPS"])
 
-UPLOAD_DIR = "uploads/monitoring"
-os.makedirs(UPLOAD_DIR, exist_ok=True)
 MAX_MONITORING_PHOTO_SIZE = 10 * 1024 * 1024
 
 
@@ -72,10 +81,12 @@ def serialize_monitoring_report(report: TPSMonitoringReport) -> dict:
         "status_verifikasi": report.status_verifikasi,
         "alasan_penolakan": report.alasan_penolakan,
         "diverifikasi_oleh": report.diverifikasi_oleh,
+        "verifikator_nama": report.verifikator.nama_lengkap if report.verifikator else None,
         "waktu_verifikasi": report.waktu_verifikasi,
         "created_at": report.created_at,
         "updated_at": report.updated_at,
     }
+
 
 
 def store_monitoring_photo(photo: UploadFile, petugas_id: int, tps_id: int) -> str:
@@ -84,27 +95,64 @@ def store_monitoring_photo(photo: UploadFile, petugas_id: int, tps_id: int) -> s
         "image/png": ".png",
         "image/webp": ".webp",
     }
-    extension = allowed_types.get(photo.content_type or "")
+
+    content_type = photo.content_type or ""
+    extension = allowed_types.get(content_type)
+
     if not extension:
-        raise HTTPException(status_code=400, detail="Foto harus berformat JPG, PNG, atau WEBP")
+        raise HTTPException(
+            status_code=400,
+            detail="Foto harus berformat JPG, PNG, atau WEBP"
+        )
 
     content = photo.file.read(MAX_MONITORING_PHOTO_SIZE + 1)
+
     if len(content) > MAX_MONITORING_PHOTO_SIZE:
         raise HTTPException(status_code=413, detail="Ukuran foto maksimal 10 MB")
+
     if not content:
         raise HTTPException(status_code=400, detail="File foto kosong")
-    if extension == ".jpg" and not content.startswith(b"\xff\xd8\xff"):
-        raise HTTPException(status_code=400, detail="Isi file bukan gambar JPG yang valid")
-    if extension == ".png" and not content.startswith(b"\x89PNG\r\n\x1a\n"):
-        raise HTTPException(status_code=400, detail="Isi file bukan gambar PNG yang valid")
-    if extension == ".webp" and (len(content) < 12 or content[:4] != b"RIFF" or content[8:12] != b"WEBP"):
-        raise HTTPException(status_code=400, detail="Isi file bukan gambar WEBP yang valid")
 
-    filename = f"{petugas_id}_{tps_id}_{uuid4().hex}{extension}"
-    filepath = os.path.join(UPLOAD_DIR, filename)
-    with open(filepath, "wb") as buffer:
-        buffer.write(content)
-    return f"/{filepath}".replace("\\", "/")
+    if extension == ".jpg" and not content.startswith(b"\xff\xd8\xff"):
+        raise HTTPException(status_code=400, detail="File JPG tidak valid")
+
+    if extension == ".png" and not content.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise HTTPException(status_code=400, detail="File PNG tidak valid")
+
+    if extension == ".webp" and (
+        len(content) < 12
+        or content[:4] != b"RIFF"
+        or content[8:12] != b"WEBP"
+    ):
+        raise HTTPException(status_code=400, detail="File WEBP tidak valid")
+
+    filename = (
+        f"petugas_{petugas_id}/tps_{tps_id}/{uuid4().hex}{extension}"
+    )
+
+    try:
+        supabase.storage.from_("foto-monitoring").upload(
+            path=filename,
+            file=content,
+            file_options={
+                "content-type": content_type,
+                "upsert": "false",
+            },
+        )
+
+        foto_url = supabase.storage.from_(
+            "foto-monitoring"
+        ).get_public_url(filename)
+
+        return foto_url
+
+    except Exception as exc:
+        print(f"Supabase monitoring upload error: {exc}")
+        raise HTTPException(
+            status_code=500,
+            detail="Gagal mengunggah foto monitoring"
+        ) from exc
+
 
 
 # --- Superadmin: List Petugas TPS users ---

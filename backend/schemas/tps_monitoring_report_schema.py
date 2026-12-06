@@ -42,6 +42,7 @@ class TPSMonitoringReportResponse(BaseModel):
     status_verifikasi: str
     alasan_penolakan: Optional[str] = None
     diverifikasi_oleh: Optional[int] = None
+    verifikator_nama: Optional[str] = None
     waktu_verifikasi: Optional[datetime] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None

@@ -19,36 +19,44 @@ const TILE_URLS = {
   }
 };
 
-export default function HeroMap({ onOpenTpsModal }) {
+export default function HeroMap({ onOpenTpsModal, onOpenDetail, onOpenReport }) {
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const tileLayerRef = useRef(null);
   const markersLayerRef = useRef(null);
+  const tpsDataRef = useRef([]);
+  const actionsRef = useRef({});
 
   const [mapType, setMapType] = useState('osm'); // 'osm' | 'satellite'
-  const [filterStatus, setFilterStatus] = useState('Semua'); // 'Semua' | 'Aktif' | 'Tidak Aktif'
-  const [tpsList, setTpsList] = useState([]);
+  const [filterStatus, setFilterStatus] = useState('Semua'); // 'Semua' | 'Aman' | 'Waspada' | 'Kritis'
+  const [tpsData, setTpsData] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Load TPS from API only (same as Superadmin TpsMapSuperadmin)
+  // Simpan data & callback terbaru agar bisa dipakai event delegation peta
   useEffect(() => {
-    async function loadPublicTps() {
+    tpsDataRef.current = tpsData;
+  }, [tpsData]);
+
+  useEffect(() => {
+    actionsRef.current = { onOpenTpsModal, onOpenDetail, onOpenReport };
+  }, [onOpenTpsModal, onOpenDetail, onOpenReport]);
+
+  // Load TPS from API on mount
+  useEffect(() => {
+    async function loadTps() {
       setIsLoading(true);
       try {
         const data = await fetchPublicTps();
-        if (Array.isArray(data) && data.length > 0) {
-          setTpsList(data);
-        } else {
-          setTpsList([]);
+        if (Array.isArray(data)) {
+          setTpsData(data);
         }
       } catch (error) {
-        console.error('Error loading TPS in HeroMap:', error);
-        setTpsList([]);
+        console.error('Error loading TPS for HeroMap:', error);
       } finally {
         setIsLoading(false);
       }
     }
-    loadPublicTps();
+    loadTps();
   }, []);
 
   // Initialize Map
@@ -79,6 +87,43 @@ export default function HeroMap({ onOpenTpsModal }) {
       const markersLayer = L.layerGroup().addTo(map);
       markersLayerRef.current = markersLayer;
 
+      // Event delegation untuk tombol di dalam popup marker
+      const mapContainer = mapContainerRef.current;
+      const handlePopupAction = (event) => {
+        if (!(event.target instanceof Element)) return;
+        const button = event.target.closest('button[data-action]');
+        if (!button) return;
+
+        event.preventDefault();
+        event.stopPropagation();
+
+        const action = button.getAttribute('data-action');
+        const tpsId = button.getAttribute('data-tps-id');
+        const tps = tpsDataRef.current.find(
+          (item) => String(item.id) === String(tpsId)
+        );
+        if (!tps) return;
+
+        const {
+          onOpenTpsModal: openModal,
+          onOpenDetail: openDetail,
+          onOpenReport: openReport
+        } = actionsRef.current;
+
+        if (mapInstanceRef.current) mapInstanceRef.current.closePopup();
+
+        if (action === 'report') {
+          if (openReport) openReport(tps);
+          else if (openDetail) openDetail(tps);
+          else if (openModal) openModal(tps);
+        } else if (openDetail) {
+          openDetail(tps);
+        } else if (openModal) {
+          openModal(tps);
+        }
+      };
+      mapContainer.addEventListener('click', handlePopupAction);
+
       mapInstanceRef.current = map;
 
       // Invalidate size in stages to ensure full canvas coverage
@@ -90,6 +135,7 @@ export default function HeroMap({ onOpenTpsModal }) {
 
       return () => {
         timers.forEach((t) => clearTimeout(t));
+        mapContainer.removeEventListener('click', handlePopupAction);
         if (mapInstanceRef.current) {
           mapInstanceRef.current.remove();
           mapInstanceRef.current = null;
@@ -117,36 +163,35 @@ export default function HeroMap({ onOpenTpsModal }) {
     tileLayerRef.current = newTile;
   }, [mapType]);
 
-  // Update Markers when filterStatus or tpsList changes
+  // Update Markers when filterStatus or tpsData changes
   useEffect(() => {
-    if (!mapInstanceRef.current || !markersLayerRef.current) return;
+    if (!mapInstanceRef.current || !markersLayerRef.current || isLoading) return;
 
     const markersGroup = markersLayerRef.current;
     markersGroup.clearLayers();
 
-    // Filter TPS by status (same as TpsMapSuperadmin)
-    const filtered = filterStatus === 'Semua'
-      ? tpsList
-      : tpsList.filter(tps => tps.status === filterStatus);
-
-    // Render markers for filtered TPS records with valid coordinates
-    filtered.forEach((tps) => {
-      renderSingleMarker(tps, markersGroup);
+    const filtered = tpsData.filter((tps) => {
+      if (filterStatus === 'Semua') return true;
+      if (filterStatus === 'Aman') return tps.status_kapasitas === 'Aman' || tps.status === 'Hijau';
+      if (filterStatus === 'Waspada') return tps.status_kapasitas === 'Waspada' || tps.status === 'Kuning';
+      if (filterStatus === 'Kritis') return tps.status_kapasitas === 'Kritis' || tps.status === 'Merah';
+      return true;
     });
 
-    function renderSingleMarker(tps, group) {
-      // Use latitude/longitude from API (normalizeTpsData provides both lat/lng and latitude/longitude)
-      const lat = Number.isFinite(tps.lat) ? tps.lat : (Number.isFinite(tps.latitude) ? tps.latitude : null);
-      const lng = Number.isFinite(tps.lng) ? tps.lng : (Number.isFinite(tps.longitude) ? tps.longitude : null);
+    filtered.forEach((tps) => {
+      const lat = parseFloat(tps.latitude || tps.lat);
+      const lng = parseFloat(tps.longitude || tps.lng);
       
-      if (lat === null || lng === null) return;
+      if (isNaN(lat) || isNaN(lng)) return;
 
       const isInactive = tps.status === 'Tidak Aktif';
-      const pinColor = isInactive ? '#94a3b8' : '#16a34a';
-      const badgeText = isInactive ? 'Nonaktif' : 'Aktif';
-      const badgeClass = isInactive ? 'gray' : 'green';
+      const hasCapacityData = tps.persentase_kapasitas != null || tps.kapasitasPersen != null;
+      const isCritical = hasCapacityData && (tps.status_kapasitas === 'Kritis' || tps.status === 'Merah');
+      const isWarning = hasCapacityData && (tps.status_kapasitas === 'Waspada' || tps.status === 'Kuning');
+      const badgeClass = isInactive || !hasCapacityData ? 'gray' : isCritical ? 'red' : isWarning ? 'yellow' : 'green';
+      const pinColor = isInactive ? '#94a3b8' : !hasCapacityData ? '#64748b' : isCritical ? '#ef4444' : isWarning ? '#f59e0b' : '#10b981';
 
-      // Custom pulsing HTML marker matching superadmin design
+      // Custom pulsing HTML marker
       const customIcon = L.divIcon({
         className: 'osm-custom-marker-wrapper',
         iconSize: [36, 36],
@@ -155,47 +200,57 @@ export default function HeroMap({ onOpenTpsModal }) {
         html: `
           <div class="osm-marker-pin" style="--marker-color: ${pinColor}">
             <div class="osm-marker-pulse"></div>
-            <div class="osm-marker-dot" style="background: ${pinColor}; width: 28px; height: 28px;">
-              <span style="font-size: 0.7rem; font-weight: 700; color: #fff;">${isInactive ? 'OFF' : 'TPS'}</span>
+            <div class="osm-marker-dot" style="background: ${pinColor};">
+              <span>${isInactive ? 'OFF' : (tps.persentase_kapasitas ?? tps.kapasitasPersen ?? 'TPS')}${!isInactive && (tps.persentase_kapasitas != null || tps.kapasitasPersen != null) ? '%' : ''}</span>
             </div>
           </div>
-        `,
+        `
       });
 
       const marker = L.marker([lat, lng], { icon: customIcon });
 
-      // Custom popup HTML matching TpsMapSuperadmin
+      // Custom popup HTML
       const popupHtml = `
-        <div class="osm-popup-container" style="font-family: inherit; min-width: 280px; padding: 2px;">
-          <div class="osm-popup-title-row" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 10px;">
-            <h4 class="osm-popup-title" style="margin: 0; font-size: 1.1rem; font-weight: 700; color: #0f172a;">${tps.nama}</h4>
-            <span class="map-tooltip-badge ${badgeClass}" style="font-size: 0.72rem; padding: 3px 8px; border-radius: 6px; white-space: nowrap; background: ${isInactive ? '#f1f5f9' : '#dcfce7'}; color: ${isInactive ? '#64748b' : '#166534'}; font-weight: 700;">
-              ${badgeText}
-            </span>
+        <div class="osm-popup-container">
+          <div class="osm-popup-title-row">
+            <h4 class="osm-popup-title">${tps.nama}</h4>
+            <span class="map-tooltip-badge ${badgeClass}">${isInactive ? 'Nonaktif' : tps.status_kapasitas || tps.statusText || (isCritical ? 'Kritis' : isWarning ? 'Waspada' : 'Aman')}</span>
           </div>
-          <div class="osm-popup-details" style="font-size: 0.82rem; color: #334155; line-height: 1.6;">
-            <p style="margin: 4px 0;"><strong>Lokasi:</strong> ${tps.lokasi || tps.kecamatan || '-'}</p>
-            <p style="margin: 4px 0;"><strong>Kecamatan:</strong> ${tps.kecamatan || '-'}</p>
-            <p style="margin: 4px 0;"><strong>Jam Operasional:</strong> ${tps.jamOperasional || '06:00 - 20:00 WIB'}</p>
-            <p style="margin: 4px 0;"><strong>📦 Daya Tampung Maksimum:</strong> ${tps.dayaTampungM3 != null ? `${tps.dayaTampungM3} m&sup3;` : 'Belum ada data'}</p>
+          <div class="osm-popup-details">
+            <p><strong>Lokasi:</strong> ${tps.lokasi || (tps.kecamatan ? `Kec. ${tps.kecamatan}` : '-')}</p>
+            <p><strong>Jam Operasional:</strong> ${tps.jamOperasional || '06:00 - 20:00 WIB'}</p>
+            <p><strong>Daya Tampung:</strong> ${tps.daya_tampung_m3 || tps.kapasitasM3 || '—'} m&sup3; ${tps.persentase_kapasitas != null || tps.kapasitasPersen != null ? `(${tps.persentase_kapasitas ?? tps.kapasitasPersen}%)` : ''}</p>
+            <p><strong>Terakhir Diperbarui:</strong> ${tps.tanggal_update || tps.terakhirUpdate || 'Baru saja'}</p>
           </div>
-          <button 
-            type="button" 
-            id="osm-btn-${tps.id}"
-            class="osm-popup-action-btn"
-            style="margin-top: 10px; width: 100%; padding: 8px 12px; background: #16a34a; color: white; border: none; border-radius: 6px; font-weight: 600; cursor: pointer;"
-          >
-            Lihat Detail & Lapor Kendala &rarr;
-          </button>
+          ${(tps.persentase_kapasitas != null || tps.kapasitasPersen != null) ? `
+          <div class="osm-popup-bar-track">
+            <div class="osm-popup-bar-fill ${badgeClass}" style="width: ${tps.persentase_kapasitas ?? tps.kapasitasPersen}%;"></div>
+          </div>
+          ` : ''}
+          <div class="osm-popup-actions">
+            <button 
+              type="button" 
+              data-action="detail"
+              data-tps-id="${tps.id}"
+              class="osm-popup-action-btn is-detail"
+            >
+              Lihat Detail
+            </button>
+            <button 
+              type="button" 
+              data-action="report"
+              data-tps-id="${tps.id}"
+              class="osm-popup-action-btn is-report"
+            >
+              Laporkan Kendala
+            </button>
+          </div>
         </div>
       `;
 
       marker.bindPopup(popupHtml, {
-        maxWidth: 300,
-        className: 'osm-styled-leaflet-popup',
-        autoPan: true,
-        autoPanPaddingTopLeft: [20, 135],
-        autoPanPaddingBottomRight: [20, 70],
+        maxWidth: 290,
+        className: 'osm-styled-leaflet-popup'
       });
 
       marker.on('click', () => {
@@ -205,19 +260,9 @@ export default function HeroMap({ onOpenTpsModal }) {
         }
       });
 
-      marker.on('popupopen', () => {
-        const actionBtn = document.getElementById(`osm-btn-${tps.id}`);
-        if (actionBtn) {
-          actionBtn.onclick = (e) => {
-            e.stopPropagation();
-            if (onOpenTpsModal) onOpenTpsModal(tps);
-          };
-        }
-      });
-
-      marker.addTo(group);
-    }
-  }, [filterStatus, tpsList, onOpenTpsModal]);
+      marker.addTo(markersGroup);
+    });
+  }, [filterStatus, tpsData, isLoading]);
 
   // Reset view to center of Surabaya
   const handleResetView = () => {
@@ -240,8 +285,9 @@ export default function HeroMap({ onOpenTpsModal }) {
 
         {/* Legend Indicators */}
         <div className="map-status-indicators" style={{ fontSize: '0.76rem' }}>
-          <span title="TPS Aktif"><span className="status-dot green"></span>Aktif</span>
-          <span title="TPS Nonaktif"><span className="status-dot gray"></span>Nonaktif</span>
+          <span title="Daya tampung aman"><span className="status-dot green"></span>Aman (&le;60%)</span>
+          <span title="Mendekati batas"><span className="status-dot yellow"></span>Waspada (61-79%)</span>
+          <span title="Perlu pengangkutan segera"><span className="status-dot red"></span>Kritis (&ge;80%)</span>
         </div>
       </div>
 
@@ -269,7 +315,7 @@ export default function HeroMap({ onOpenTpsModal }) {
 
         {/* Status Filters */}
         <div className="osm-filter-chips">
-          {['Semua', 'Aktif', 'Tidak Aktif'].map((status) => (
+          {['Semua', 'Aman', 'Waspada', 'Kritis'].map((status) => (
             <button
               key={status}
               type="button"
@@ -313,7 +359,7 @@ export default function HeroMap({ onOpenTpsModal }) {
       >
         <span style={{ color: 'rgba(255,255,255,0.85)', display: 'flex', alignItems: 'center', gap: '6px' }}>
           <IconMapPin size={15} />
-          <span>Menampilkan <strong>{tpsList.length} Titik TPA/TPS</strong> di Surabaya via OpenStreetMap</span>
+          <span>Menampilkan <strong>{tpsData.length} Titik TPA/TPS</strong> di Surabaya via OpenStreetMap</span>
         </span>
         <button
           type="button"

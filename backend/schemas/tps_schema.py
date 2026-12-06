@@ -92,3 +92,14 @@ class TPSResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class TPSPublicResponse(TPSResponse):
+    """TPS data for public pages, including the latest approved fill level."""
+
+    persentase_kapasitas: Optional[float] = None
+    persentase_tersisa: Optional[float] = None
+    volume_aktual_m3: Optional[float] = None
+    status_kapasitas: Optional[str] = None
+    waktu_monitoring_terakhir: Optional[datetime] = None
+    ada_monitoring_terverifikasi: bool = False

@@ -54,6 +54,16 @@ export const petugasTpsApi = {
     return response.data;
   },
 
+  getApprovedReports: async () => {
+    const response = await api.get("/api/petugas-tps/approved-reports");
+    return response.data;
+  },
+
+  getRejectedReports: async () => {
+    const response = await api.get("/api/petugas-tps/rejected-reports");
+    return response.data;
+  },
+
   approveReport: async (reportId) => {
     const response = await api.post(`/api/petugas-tps/monitoring-reports/${reportId}/approve`);
     return response.data;
