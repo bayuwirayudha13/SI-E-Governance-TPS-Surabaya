@@ -15,12 +15,29 @@ const formatDate = (value) => {
 const getPhotoUrl = (path) =>
   path?.startsWith("http") ? path : `${API_BASE_URL}${path || ""}`;
 
+const HISTORY_FILTERS = [
+  { value: "all", label: "Semua" },
+  { value: "Disetujui", label: "Disetujui" },
+  { value: "Ditolak", label: "Ditolak" },
+];
+
+const sortByVerifiedTime = (reports) =>
+  [...reports].sort((a, b) => {
+    const left = new Date(a.waktu_verifikasi || a.created_at || a.waktu_monitoring || 0).getTime();
+    const right = new Date(b.waktu_verifikasi || b.created_at || b.waktu_monitoring || 0).getTime();
+    return right - left;
+  });
+
 export default function MonitoringVerificationPanel() {
   const [reports, setReports] = useState([]);
+  const [historyReports, setHistoryReports] = useState([]);
+  const [historyFilter, setHistoryFilter] = useState("all");
   const [rejectionReasons, setRejectionReasons] = useState({});
   const [isLoading, setIsLoading] = useState(true);
+  const [isHistoryLoading, setIsHistoryLoading] = useState(true);
   const [busyReportId, setBusyReportId] = useState(null);
   const [error, setError] = useState("");
+  const [historyError, setHistoryError] = useState("");
   const [notice, setNotice] = useState("");
 
   const loadPendingReports = useCallback(async () => {
@@ -35,6 +52,24 @@ export default function MonitoringVerificationPanel() {
       setReports([]);
     } finally {
       setIsLoading(false);
+    }
+  }, []);
+
+  const loadHistoryReports = useCallback(async () => {
+    try {
+      const [approved, rejected] = await Promise.all([
+        petugasTpsApi.getApprovedReports(),
+        petugasTpsApi.getRejectedReports(),
+      ]);
+      if (!Array.isArray(approved) || !Array.isArray(rejected)) {
+        throw new Error("Format riwayat laporan dari server tidak valid.");
+      }
+      setHistoryReports(sortByVerifiedTime([...approved, ...rejected]));
+    } catch (requestError) {
+      setHistoryError(getErrorMessage(requestError));
+      setHistoryReports([]);
+    } finally {
+      setIsHistoryLoading(false);
     }
   }, []);
 
@@ -58,16 +93,20 @@ export default function MonitoringVerificationPanel() {
     };
 
     loadInitialReports();
+    loadHistoryReports();
     return () => {
       active = false;
     };
-  }, []);
+  }, [loadHistoryReports]);
 
   const handleRefresh = () => {
     setIsLoading(true);
+    setIsHistoryLoading(true);
     setError("");
+    setHistoryError("");
     setNotice("");
     loadPendingReports();
+    loadHistoryReports();
   };
 
   const handleApprove = async (reportId) => {
@@ -77,7 +116,7 @@ export default function MonitoringVerificationPanel() {
     try {
       await petugasTpsApi.approveReport(reportId);
       setNotice("Laporan disetujui. Kapasitas resmi TPS diperbarui.");
-      await loadPendingReports();
+      await Promise.all([loadPendingReports(), loadHistoryReports()]);
     } catch (requestError) {
       setError(getErrorMessage(requestError));
     } finally {
@@ -99,13 +138,22 @@ export default function MonitoringVerificationPanel() {
     try {
       await petugasTpsApi.rejectReport(reportId, reason);
       setNotice("Laporan ditolak. Kapasitas resmi TPS tidak berubah.");
-      await loadPendingReports();
+      setRejectionReasons((previous) => {
+        const next = { ...previous };
+        delete next[reportId];
+        return next;
+      });
+      await Promise.all([loadPendingReports(), loadHistoryReports()]);
     } catch (requestError) {
       setError(getErrorMessage(requestError));
     } finally {
       setBusyReportId(null);
     }
   };
+
+  const filteredHistory = historyReports.filter(
+    (report) => historyFilter === "all" || report.status_verifikasi === historyFilter,
+  );
 
   return (
     <section className="monitoring-verification">
@@ -195,6 +243,105 @@ export default function MonitoringVerificationPanel() {
           ))}
         </div>
       )}
+
+      <section className="monitoring-verification__history">
+        <div className="monitoring-verification__history-header">
+          <div>
+            <h2>Riwayat Verifikasi</h2>
+            <p>Daftar laporan monitoring yang sudah diverifikasi.</p>
+          </div>
+          <div className="monitoring-verification__filters" role="group" aria-label="Filter riwayat verifikasi">
+            {HISTORY_FILTERS.map((filter) => (
+              <button
+                key={filter.value}
+                type="button"
+                className={historyFilter === filter.value ? "is-active" : ""}
+                onClick={() => setHistoryFilter(filter.value)}
+              >
+                {filter.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {historyError && <div role="alert" className="monitoring-verification__alert is-error">{historyError}</div>}
+
+        {isHistoryLoading ? (
+          <p className="monitoring-verification__empty" role="status">Memuat riwayat verifikasi...</p>
+        ) : filteredHistory.length === 0 ? (
+          <p className="monitoring-verification__empty">
+            {historyFilter === "all"
+              ? "Belum ada laporan yang sudah diverifikasi."
+              : `Belum ada laporan dengan status "${historyFilter}".`}
+          </p>
+        ) : (
+          <div className="monitoring-verification__table-wrapper">
+            <table className="monitoring-verification__table">
+              <thead>
+                <tr>
+                  <th>TPS</th>
+                  <th>Petugas</th>
+                  <th>Waktu monitoring</th>
+                  <th>Volume</th>
+                  <th>Kapasitas</th>
+                  <th>Status</th>
+                  <th>Diverifikasi oleh</th>
+                  <th>Waktu verifikasi</th>
+                  <th>Foto</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredHistory.map((report) => (
+                  <tr key={report.id}>
+                    <td>
+                      <strong>{report.tps_nama || `TPS ID ${report.tps_id}`}</strong>
+                      {report.catatan_kondisi && (
+                        <span className="monitoring-verification__history-note">{report.catatan_kondisi}</span>
+                      )}
+                    </td>
+                    <td>{report.petugas_nama || `ID ${report.petugas_id}`}</td>
+                    <td>{formatDate(report.waktu_monitoring)}</td>
+                    <td>{report.volume_aktual_m3} m³</td>
+                    <td>{report.persentase_kapasitas}%</td>
+                    <td>
+                      <span
+                        className={`monitoring-verification__badge ${
+                          report.status_verifikasi === "Disetujui" ? "is-approved" : "is-rejected"
+                        }`}
+                      >
+                        {report.status_verifikasi}
+                      </span>
+                      {report.alasan_penolakan && (
+                        <span className="monitoring-verification__history-note">
+                          Alasan: {report.alasan_penolakan}
+                        </span>
+                      )}
+                    </td>
+                    <td>
+                      {report.verifikator_nama || (report.diverifikasi_oleh ? `ID ${report.diverifikasi_oleh}` : "Tidak tersedia")}
+                    </td>
+                    <td>{formatDate(report.waktu_verifikasi)}</td>
+                    <td>
+                      {report.foto_url ? (
+                        <a
+                          href={getPhotoUrl(report.foto_url)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="monitoring-verification__history-link"
+                        >
+                          Lihat
+                        </a>
+                      ) : (
+                        <span className="monitoring-verification__history-muted">Tidak ada</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </section>
   );
 }
