@@ -4504,3 +4504,434 @@ img {
     white-space: normal;
   }
 }
+
+/* ==========================================================================
+   TRACK REPORT PAGE (Pantau Status Laporan Warga)
+   ========================================================================== */
+.track-page {
+  background: #f8fafc;
+  min-height: 100vh;
+}
+
+.track-hero {
+  position: relative;
+  background: linear-gradient(135deg, #0e5b38 0%, #157947 45%, #0d4a2d 100%);
+  color: #ffffff;
+  padding: 72px 0 120px;
+  overflow: hidden;
+}
+
+.track-hero-inner {
+  position: relative;
+  z-index: 2;
+  max-width: 720px;
+}
+
+.track-eyebrow {
+  display: inline-block;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  margin-bottom: 18px;
+  backdrop-filter: blur(6px);
+}
+
+.track-title {
+  font-size: clamp(2rem, 4vw, 3rem);
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: -0.03em;
+  margin: 0 0 14px;
+  color: #ffffff;
+}
+
+.track-title span {
+  display: block;
+  color: #a7f3d0;
+}
+
+.track-subtitle {
+  font-size: clamp(0.9rem, 1.1vw, 1.02rem);
+  line-height: 1.65;
+  color: rgba(255, 255, 255, 0.88);
+  margin: 0;
+}
+
+.track-body {
+  position: relative;
+  z-index: 3;
+  margin-top: -72px;
+  padding-bottom: 72px;
+}
+
+.track-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 20px;
+  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.12);
+  padding: clamp(20px, 3.2vw, 36px);
+}
+
+.track-form {
+  display: flex;
+  flex-direction: column;
+}
+
+.track-label {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #334155;
+  margin-bottom: 8px;
+}
+
+.track-input-row {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.track-input {
+  flex: 1 1 260px;
+  min-width: 0;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1.5px solid #cbd5e1;
+  font-size: 1rem;
+  color: #0f172a;
+  background: #f8fafc;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.track-input:focus {
+  outline: none;
+  border-color: #059669;
+  box-shadow: 0 0 0 4px rgba(5, 150, 105, 0.12);
+  background: #ffffff;
+}
+
+.track-submit {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 26px;
+  min-height: 50px;
+  font-size: 0.95rem;
+  white-space: nowrap;
+}
+
+.track-submit:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.track-hint {
+  font-size: 0.78rem;
+  color: #64748b;
+  margin: 10px 0 0;
+}
+
+.track-alert.is-error {
+  margin-top: 18px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.track-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 44px 20px;
+  color: #64748b;
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+.track-state.is-empty strong {
+  font-size: 1.02rem;
+  color: #0f172a;
+}
+
+.track-state.is-empty p {
+  max-width: 440px;
+  margin: 4px 0 0;
+  font-size: 0.86rem;
+  line-height: 1.6;
+}
+
+.track-empty-icon {
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  background: #ecfdf5;
+  color: #059669;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 4px;
+}
+
+.track-spinner {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 3px solid #d1fae5;
+  border-top-color: #059669;
+  animation: track-spin 0.8s linear infinite;
+}
+
+@keyframes track-spin {
+  to { transform: rotate(360deg); }
+}
+
+.track-results {
+  margin-top: 30px;
+  border-top: 1px solid #e2e8f0;
+  padding-top: 24px;
+}
+
+.track-results-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.track-results-head h2 {
+  font-size: 1.12rem;
+  font-weight: 800;
+  color: #0f172a;
+  margin: 0;
+}
+
+.track-results-phone {
+  color: #059669;
+  font-weight: 700;
+}
+
+.track-results-count {
+  font-size: 0.8rem;
+  color: #475569;
+  background: #f1f5f9;
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-weight: 700;
+}
+
+.track-report-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.track-report-card {
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  padding: 20px;
+  background: #ffffff;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+
+.track-report-card:hover {
+  border-color: #a7f3d0;
+  transform: translateY(-1px);
+}
+
+.track-report-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.track-report-tps {
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: #0f172a;
+  margin: 8px 0 3px;
+}
+
+.track-report-date {
+  font-size: 0.78rem;
+  color: #64748b;
+}
+
+.track-badge-cat {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+.track-badge-cat.is-penuh { background: #fee2e2; color: #b91c1c; }
+.track-badge-cat.is-rusak { background: #fef3c7; color: #b45309; }
+.track-badge-cat.is-terawat { background: #e0e7ff; color: #4338ca; }
+.track-badge-cat.is-lainnya { background: #f1f5f9; color: #475569; }
+
+.track-badge-status {
+  display: inline-block;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.track-badge-status.is-pending { background: #fef2f2; color: #dc2626; border: 1px solid #fecaca; }
+.track-badge-status.is-process { background: #fffbeb; color: #d97706; border: 1px solid #fde68a; }
+.track-badge-status.is-done { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+
+.track-report-desc {
+  margin: 14px 0 0;
+  font-size: 0.88rem;
+  color: #475569;
+  line-height: 1.6;
+  background: #f8fafc;
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+
+.track-steps {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  flex-wrap: wrap;
+}
+
+.track-step {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px 6px 6px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #94a3b8;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.track-step-dot {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #e2e8f0;
+  color: #64748b;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.68rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.track-step.is-active {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.track-step.is-active .track-step-dot {
+  background: #059669;
+  color: #ffffff;
+}
+
+.track-step.is-done {
+  background: #d1fae5;
+}
+
+.track-note {
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #f0fdf4;
+  border: 1px dashed #86efac;
+  font-size: 0.84rem;
+  color: #14532d;
+}
+
+.track-tips {
+  margin-top: 30px;
+  padding-top: 24px;
+  border-top: 1px solid #e2e8f0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+}
+
+.track-tip {
+  display: flex;
+  gap: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 14px;
+}
+
+.track-tip-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #ecfdf5;
+  color: #047857;
+  font-weight: 800;
+  font-size: 0.82rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.track-tip strong {
+  display: block;
+  font-size: 0.88rem;
+  color: #0f172a;
+  margin-bottom: 3px;
+}
+
+.track-tip p {
+  margin: 0;
+  font-size: 0.78rem;
+  color: #64748b;
+  line-height: 1.5;
+}
+
+@media (max-width: 640px) {
+  .track-hero {
+    padding: 48px 0 96px;
+  }
+
+  .track-body {
+    margin-top: -56px;
+  }
+
+  .track-report-top {
+    flex-direction: column;
+  }
+
+  .track-input-row {
+    flex-direction: column;
+  }
+
+  .track-submit {
+    justify-content: center;
+    min-height: 48px;
+  }
+}
+

@@ -12,6 +12,7 @@ import RewardCalculatorModal from "./components/RewardCalculatorModal";
 import TpsMapModal from "./components/TpsMapModal";
 import TpsDetailModal from "./components/TpsDetailModal";
 import LaporanWargaModal from "./components/LaporanWargaModal";
+import LacakLaporanPage from "./components/LacakLaporanPage";
 import WasteGuideModal from "./components/WasteGuideModal";
 import AuthPage from "./components/AuthPage";
 import AdminPanel from "./components/AdminPanelNew";
@@ -91,6 +92,16 @@ export default function App() {
 
     if (initialHash === "#beranda" || initialHash === "#landing") {
       setCurrentPage("landing");
+      if (token && user) setCurrentUser(user);
+      return;
+    }
+
+    if (
+      initialHash === "#pantau-laporan" ||
+      initialHash === "#lacak-laporan" ||
+      initialHash === "#track-laporan"
+    ) {
+      setCurrentPage("lacak-laporan");
       if (token && user) setCurrentUser(user);
       return;
     }
@@ -175,6 +186,12 @@ export default function App() {
       } else if (hash === "#ganti-password" || hash === "#reset-password") {
         setCurrentPage("auth");
         setAuthTab("ganti-password");
+      } else if (
+        hash === "#pantau-laporan" ||
+        hash === "#lacak-laporan" ||
+        hash === "#track-laporan"
+      ) {
+        setCurrentPage("lacak-laporan");
       } else if (hash === "#beranda" || hash === "" || hash === "#landing") {
         setCurrentPage("landing");
       }
@@ -338,6 +355,30 @@ export default function App() {
         onLoginSuccess={handleLoginSuccess}
         notice={sessionNotice}
       />
+    );
+  }
+
+  // Halaman publik: Pantau status laporan warga berdasarkan nomor HP
+  if (currentPage === "lacak-laporan") {
+    return (
+      <MainLayout
+        currentUser={currentUser}
+        onOpenLoginModal={() => handleOpenAuth("masuk")}
+        onOpenTpsModal={() => setIsTpsModalOpen(true)}
+        onOpenRewardModal={() => setIsRewardModalOpen(true)}
+      >
+        <LacakLaporanPage />
+
+        <TpsMapModal
+          isOpen={isTpsModalOpen}
+          onClose={() => setIsTpsModalOpen(false)}
+        />
+
+        <RewardCalculatorModal
+          isOpen={isRewardModalOpen}
+          onClose={() => setIsRewardModalOpen(false)}
+        />
+      </MainLayout>
     );
   }
 

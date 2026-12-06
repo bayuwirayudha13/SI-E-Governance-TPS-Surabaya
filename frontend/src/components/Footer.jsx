@@ -54,6 +54,9 @@ export default function Footer({ onOpenTpsModal, onOpenRewardModal }) {
                 </button>
               </li>
               <li>
+                <a href="#pantau-laporan" className="footer-link">Pantau Status Laporan</a>
+              </li>
+              <li>
                 <a href="#jenis-sampah" className="footer-link">Panduan Pemilahan</a>
               </li>
               <li>

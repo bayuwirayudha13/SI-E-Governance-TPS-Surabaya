@@ -9,6 +9,8 @@ class LaporanWarga(Base):
     id = Column(INTEGER(unsigned=True), primary_key=True, index=True, autoincrement=True)
     tps_id = Column(INTEGER(unsigned=True), ForeignKey("tps.id"), nullable=False)
     warga_id = Column(INTEGER(unsigned=True), ForeignKey("warga.id"), nullable=True)
+    nama_pelapor = Column(String(150), nullable=True)
+    no_hp_pelapor = Column(String(30), nullable=True)
     jenis_laporan = Column(Enum('Penuh', 'Rusak', 'Tidak Terawat', 'Lainnya'), nullable=False)
     deskripsi = Column(Text, nullable=True)
     foto_url = Column(String(255), nullable=True)
