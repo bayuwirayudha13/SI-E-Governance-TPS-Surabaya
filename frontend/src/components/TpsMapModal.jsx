@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { fetchPublicTps } from '../api/tps';
 import { API_BASE_URL } from '../api/client';
 
-export default function TpsMapModal({ isOpen, onClose }) {
+export default function TpsMapModal({ isOpen, onClose, initialReportTps }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState('Semua');
   const [reportingTps, setReportingTps] = useState(null);
@@ -35,6 +35,27 @@ export default function TpsMapModal({ isOpen, onClose }) {
     }
     loadData();
   }, [isOpen]);
+
+  // Buka langsung form laporan bila modal dipicu dari marker / detail TPS
+  useEffect(() => {
+    if (!isOpen) return;
+
+    setReportSuccess(false);
+    setReportError('');
+    setReportLoading(false);
+
+    if (initialReportTps) {
+      setReportingTps(initialReportTps);
+      setFormData({
+        nama_pelapor: '',
+        no_hp_pelapor: '',
+        jenis_laporan: 'Penuh',
+        deskripsi: ''
+      });
+    } else {
+      setReportingTps(null);
+    }
+  }, [isOpen, initialReportTps]);
 
   if (!isOpen) return null;
 

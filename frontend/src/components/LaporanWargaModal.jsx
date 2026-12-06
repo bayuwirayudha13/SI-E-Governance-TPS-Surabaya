@@ -3,8 +3,6 @@ import { api } from '../api/client';
 import { fetchPublicTps } from '../api/tps';
 
 export default function LaporanWargaModal({ isOpen, onClose, targetTps, currentUser }) {
-  if (!isOpen) return null;
-
   const [tpsList, setTpsList] = useState([]);
   const [isLoadingTps, setIsLoadingTps] = useState(true);
   const [tpsNama, setTpsNama] = useState(() => targetTps?.nama || '');
@@ -19,28 +17,51 @@ export default function LaporanWargaModal({ isOpen, onClose, targetTps, currentU
   const [successMsg, setSuccessMsg] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Fetch TPS list from API on mount
+  // Reset form & sinkronkan TPS target setiap modal dibuka
   useEffect(() => {
+    if (!isOpen) return;
+    setSuccessMsg(false);
+    setErrorMsg('');
+    setDeskripsi('');
+    setFotoUrl('');
+    setFotoPreview(null);
+    setJenisLaporan('Penuh');
+    setNamaPelapor((prev) => prev || currentUser?.nama_lengkap || currentUser?.nama || '');
+    setNoHp((prev) => prev || currentUser?.no_hp || '');
+    setTpsNama(targetTps?.nama || '');
+    setTpsId(targetTps?.id ?? null);
+  }, [isOpen, targetTps, currentUser]);
+
+  // Fetch daftar TPS untuk dropdown (jika modal dibuka tanpa targetTps)
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+
     const loadTpsList = async () => {
       setIsLoadingTps(true);
       try {
         const data = await fetchPublicTps();
-        setTpsList(data);
-        // Set first TPS as default if no targetTps provided
-        if (!targetTps && data.length > 0) {
-          setTpsNama(data[0].nama);
-          setTpsId(data[0].id);
+        if (cancelled) return;
+        const list = Array.isArray(data) ? data : [];
+        setTpsList(list);
+        // Set TPS pertama sebagai default bila tidak ada targetTps
+        if (!targetTps && list.length > 0) {
+          setTpsId((prev) => prev ?? list[0].id);
+          setTpsNama((prev) => prev || list[0].nama);
         }
       } catch (error) {
         console.error('Failed to load TPS list:', error);
-        setTpsList([]);
+        if (!cancelled) setTpsList([]);
       } finally {
-        setIsLoadingTps(false);
+        if (!cancelled) setIsLoadingTps(false);
       }
     };
 
     loadTpsList();
-  }, [targetTps]);
+    return () => {
+      cancelled = true;
+    };
+  }, [targetTps, isOpen]);
 
   const handleFotoChange = (e) => {
     const file = e.target.files?.[0];
@@ -56,47 +77,49 @@ export default function LaporanWargaModal({ isOpen, onClose, targetTps, currentU
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setErrorMsg('');
+
+    if (!tpsId) {
+      setErrorMsg('Pilih lokasi TPS terlebih dahulu.');
+      return;
+    }
+    if (!namaPelapor.trim()) {
+      setErrorMsg('Mohon isi nama pelapor.');
+      return;
+    }
+    if (noHp.replace(/\D/g, '').length < 8) {
+      setErrorMsg('Nomor HP tidak valid. Masukkan minimal 8 digit.');
+      return;
+    }
     if (!deskripsi.trim()) {
       setErrorMsg('Mohon isi deskripsi kendala / masalah di TPS.');
       return;
     }
 
     setIsSubmitting(true);
-    setErrorMsg('');
 
     const payload = {
-      tps_id: typeof tpsId === 'number' ? tpsId : 1,
-      warga_id: currentUser?.id || 1,
+      tps_id: tpsId,
+      nama_pelapor: namaPelapor.trim(),
+      no_hp_pelapor: noHp.trim(),
       jenis_laporan: jenisLaporan,
-      deskripsi: `[${tpsNama}] ${deskripsi.trim()}${namaPelapor ? ` (Pelapor: ${namaPelapor} - ${noHp || 'No HP tidak dicantumkan'})` : ''}`,
-      foto_url: fotoUrl || null
+      deskripsi: deskripsi.trim(),
+      foto_url: fotoUrl || null,
     };
+    if (currentUser?.id) payload.warga_id = currentUser.id;
 
     try {
-      // 1. Coba simpan ke Backend API
       await api.post('/api/laporan/', payload);
       setSuccessMsg(true);
     } catch (err) {
-      console.warn('Backend laporan belum tersambung, menyimpan ke database lokal:', err);
-      // 2. Simpan ke local storage agar tersimpan persist
-      try {
-        const savedReports = JSON.parse(localStorage.getItem('sipetasan_laporan_warga') || '[]');
-        const newReport = {
-          id: Date.now(),
-          ...payload,
-          tps_nama: tpsNama,
-          status_tindak_lanjut: 'Menunggu',
-          tanggal_lapor: new Date().toISOString()
-        };
-        localStorage.setItem('sipetasan_laporan_warga', JSON.stringify([newReport, ...savedReports]));
-        setSuccessMsg(true);
-      } catch {
-        setErrorMsg('Gagal mengirim laporan. Silakan coba kembali.');
-      }
+      console.error('Gagal mengirim laporan:', err);
+      setErrorMsg('Gagal mengirim laporan. Periksa koneksi Anda lalu coba lagi.');
     } finally {
       setIsSubmitting(false);
     }
   };
+
+  if (!isOpen) return null;
 
   return (
     <div className="modal-overlay" onClick={onClose} style={{ zIndex: 1200 }}>
@@ -166,15 +189,30 @@ export default function LaporanWargaModal({ isOpen, onClose, targetTps, currentU
               </h4>
               <p style={{ fontSize: '0.88rem', color: '#64748b', lineHeight: 1.6, marginBottom: '20px' }}>
                 Terima kasih atas kepedulian Anda terhadap kebersihan Kota Surabaya. Petugas DLH wilayah <strong>{tpsNama}</strong> telah menerima notifikasi laporan ini dan akan segera menindaklanjuti.
+                <br />
+                Simpan nomor HP <strong>{noHp}</strong> untuk memantau status laporan.
               </p>
-              <button
-                type="button"
-                onClick={onClose}
-                className="btn-pill-green"
-                style={{ padding: '10px 24px', borderRadius: '8px', fontWeight: 700 }}
-              >
-                Selesai &amp; Tutup
-              </button>
+              <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', flexWrap: 'wrap' }}>
+                <a
+                  href="#pantau-laporan"
+                  onClick={onClose}
+                  className="btn-pill-green"
+                  style={{ padding: '10px 22px', borderRadius: '8px', fontWeight: 700, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '7px' }}
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="11" cy="11" r="7" />
+                    <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                  </svg>
+                  Pantau Status Laporan
+                </a>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  style={{ padding: '10px 22px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#ffffff', color: '#475569', fontWeight: 700, cursor: 'pointer' }}
+                >
+                  Tutup
+                </button>
+              </div>
             </div>
           ) : (
             <form onSubmit={handleSubmit}>
@@ -280,10 +318,11 @@ export default function LaporanWargaModal({ isOpen, onClose, targetTps, currentU
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '16px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>
-                    Nama Pelapor:
+                    Nama Pelapor: *
                   </label>
                   <input
                     type="text"
+                    required
                     placeholder="Budi (Warga)"
                     value={namaPelapor}
                     onChange={(e) => setNamaPelapor(e.target.value)}
@@ -292,10 +331,12 @@ export default function LaporanWargaModal({ isOpen, onClose, targetTps, currentU
                 </div>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>
-                    Nomor WhatsApp / HP:
+                    Nomor WhatsApp / HP: *
                   </label>
                   <input
                     type="tel"
+                    required
+                    pattern="[0-9+\-\s]{8,20}"
                     placeholder="081234567890"
                     value={noHp}
                     onChange={(e) => setNoHp(e.target.value)}

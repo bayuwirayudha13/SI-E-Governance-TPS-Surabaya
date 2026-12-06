@@ -1438,6 +1438,27 @@ img {
   background: #059669;
 }
 
+.osm-popup-actions {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+}
+
+.osm-popup-actions .osm-popup-action-btn {
+  flex: 1;
+  padding: 8px 6px;
+  font-size: 0.73rem;
+  white-space: nowrap;
+}
+
+.osm-popup-action-btn.is-report {
+  background: #b91c1c;
+}
+
+.osm-popup-action-btn.is-report:hover {
+  background: #dc2626;
+}
+
 /* Hero Map Bottom Keterangan Bar */
 .hero-map-bottom-bar-wrap {
   padding: 10px 18px;

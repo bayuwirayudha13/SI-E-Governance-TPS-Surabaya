@@ -1,7 +1,7 @@
 import React from 'react';
 import HeroMap from './HeroMap';
 
-export default function Hero({ onOpenTpsModal, onOpenTpsDetail }) {
+export default function Hero({ onOpenTpsModal, onOpenTpsDetail, onOpenReport }) {
   return (
     <section id="beranda" className="hero-section">
       <div className="hero-contour-bg"></div>
@@ -40,7 +40,11 @@ export default function Hero({ onOpenTpsModal, onOpenTpsDetail }) {
           </div>
 
           {/* Right Column: Interactive OpenStreetMap (OSM) */}
-          <HeroMap onOpenTpsModal={onOpenTpsDetail || onOpenTpsModal} />
+          <HeroMap
+            onOpenTpsModal={onOpenTpsModal}
+            onOpenDetail={onOpenTpsDetail}
+            onOpenReport={onOpenReport}
+          />
         </div>
       </div>
     </section>

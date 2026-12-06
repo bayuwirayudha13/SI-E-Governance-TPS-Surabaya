@@ -11,7 +11,6 @@ import ArticleModal from "./components/ArticleModal";
 import RewardCalculatorModal from "./components/RewardCalculatorModal";
 import TpsMapModal from "./components/TpsMapModal";
 import TpsDetailModal from "./components/TpsDetailModal";
-import LaporanWargaModal from "./components/LaporanWargaModal";
 import LacakLaporanPage from "./components/LacakLaporanPage";
 import WasteGuideModal from "./components/WasteGuideModal";
 import AuthPage from "./components/AuthPage";
@@ -59,7 +58,6 @@ export default function App() {
   const [isTpsModalOpen, setIsTpsModalOpen] = useState(false);
   const [selectedGuide, setSelectedGuide] = useState(null);
   const [selectedTpsDetail, setSelectedTpsDetail] = useState(null);
-  const [isReportModalOpen, setIsReportModalOpen] = useState(false);
   const [reportTargetTps, setReportTargetTps] = useState(null);
 
   // Sync hash routing (support #auth, #masuk, #daftar, #admin, #warga, #petugas, #driver)
@@ -371,7 +369,11 @@ export default function App() {
 
         <TpsMapModal
           isOpen={isTpsModalOpen}
-          onClose={() => setIsTpsModalOpen(false)}
+          onClose={() => {
+            setIsTpsModalOpen(false);
+            setReportTargetTps(null);
+          }}
+          initialReportTps={reportTargetTps}
         />
 
         <RewardCalculatorModal
@@ -394,6 +396,11 @@ export default function App() {
       <Hero
         onOpenTpsModal={() => setIsTpsModalOpen(true)}
         onOpenTpsDetail={(tps) => setSelectedTpsDetail(tps)}
+        onOpenReport={(tps) => {
+          setSelectedTpsDetail(null);
+          setReportTargetTps(tps);
+          setIsTpsModalOpen(true);
+        }}
       />
 
       {/* 3. Tentang Kami Section */}
@@ -427,7 +434,11 @@ export default function App() {
 
       <TpsMapModal
         isOpen={isTpsModalOpen}
-        onClose={() => setIsTpsModalOpen(false)}
+        onClose={() => {
+          setIsTpsModalOpen(false);
+          setReportTargetTps(null);
+        }}
+        initialReportTps={reportTargetTps}
       />
 
       <TpsDetailModal
@@ -435,16 +446,10 @@ export default function App() {
         isOpen={Boolean(selectedTpsDetail)}
         onClose={() => setSelectedTpsDetail(null)}
         onOpenReport={(tps) => {
+          setSelectedTpsDetail(null);
           setReportTargetTps(tps);
-          setIsReportModalOpen(true);
+          setIsTpsModalOpen(true);
         }}
-      />
-
-      <LaporanWargaModal
-        isOpen={isReportModalOpen}
-        onClose={() => setIsReportModalOpen(false)}
-        targetTps={reportTargetTps}
-        currentUser={currentUser}
       />
 
       <WasteGuideModal
