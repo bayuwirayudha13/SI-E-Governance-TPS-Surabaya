@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { API_BASE_URL } from "../api/client";
 import AdminChat from "./AdminChat";
-import AdminTpsMap from "./AdminTpsMap";
+import TpsMapSuperadmin from "./TpsMapSuperadmin";
 import TpsDetailModal from "./TpsDetailModal";
 import MonitoringVerificationPanel from "./MonitoringVerificationPanel";
 import { 
@@ -33,6 +33,7 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [activeTps, setActiveTps] = useState([]);
+  const [tpsList, setTpsList] = useState([]);
   const [tpsStats, setTpsStats] = useState({});
   const [dashboardStats, setDashboardStats] = useState({
     total_tps: 0,
@@ -100,10 +101,10 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
 
     const loadTpsData = async () => {
       try {
-        // We still need individual TPS for the "Radar" and other detailed views
-        const response = await fetch(`${API_BASE}/api/tps/public`);
-        if (response.ok) {
-          const tpsData = await response.json();
+        // Data publik untuk dashboard/radar
+        const publicResponse = await fetch(`${API_BASE}/api/tps/public`);
+        if (publicResponse.ok) {
+          const tpsData = await publicResponse.json();
           setActiveTps(tpsData);
 
           // Calculate stats for backward compatibility in some components if needed
@@ -125,6 +126,25 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
             ).length, // Mock threshold
           });
         }
+
+        // Data lengkap langsung dari database (sama seperti Superadmin)
+        const token =
+          sessionStorage.getItem("access_token") ||
+          localStorage.getItem("access_token");
+        const fullResponse = await fetch(`${API_BASE}/api/tps/`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
+
+        if (fullResponse.ok) {
+          const fullTpsData = await fullResponse.json();
+          setTpsList(Array.isArray(fullTpsData) ? fullTpsData : []);
+        } else {
+          const fallbackResponse = await fetch(`${API_BASE}/api/tps/public`);
+          if (fallbackResponse.ok) {
+            const fallbackData = await fallbackResponse.json();
+            setTpsList(Array.isArray(fallbackData) ? fallbackData : []);
+          }
+        }
       } catch (err) {
         console.error("Failed to load TPS data:", err);
       }
@@ -141,7 +161,7 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
     if (activeMenu === "jadwal" || activeMenu === "dashboard") {
       loadJadwals();
     }
-    if (activeMenu === "dashboard") {
+    if (activeMenu === "dashboard" || activeMenu === "laporan") {
       loadLaporan();
     }
     if (activeMenu === "pengambilan") {
@@ -154,10 +174,8 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
       const response = await fetch(`${API_BASE}/api/laporan/`);
       if (response.ok) {
         const data = await response.json();
-        if (Array.isArray(data) && data.length > 0) {
-          setLaporanList(data);
-          return;
-        }
+        setLaporanList(Array.isArray(data) ? data : []);
+        return;
       }
     } catch (err) {
       console.error("Load laporan API error:", err);
@@ -175,32 +193,7 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
     } catch (err) {
       console.error("Load laporan localStorage error:", err);
     }
-    setLaporanList([
-      {
-        id: 101,
-        tps_nama: "TPS PRINGADI",
-        jenis_laporan: "Penuh",
-        deskripsi: "Kontainer meluber ke badan jalan, bau menyengat.",
-        status_tindak_lanjut: "Menunggu",
-        tanggal_lapor: "10 menit lalu",
-      },
-      {
-        id: 102,
-        tps_nama: "TPS KEPUTRAN",
-        jenis_laporan: "Rusak",
-        deskripsi: "Roda kontainer patah dan penutup tidak bisa dibuka.",
-        status_tindak_lanjut: "Proses",
-        tanggal_lapor: "35 menit lalu",
-      },
-      {
-        id: 103,
-        tps_nama: "TPS KALISARI",
-        jenis_laporan: "Penuh",
-        deskripsi: "Tumpukan sampah plastik memenuhi bak kontainer.",
-        status_tindak_lanjut: "Menunggu",
-        tanggal_lapor: "1 jam lalu",
-      },
-    ]);
+    setLaporanList([]);
   };
 
   const handleDispatchTruck = (tps) => {
@@ -221,6 +214,43 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
       `Laporan aduan #${id} berhasil divalidasi dan ditandai selesai ditangani.`,
     );
     setTimeout(() => setSuccess(""), 4500);
+  };
+
+  const handleUpdateLaporanStatus = async (id) => {
+    try {
+      const token = sessionStorage.getItem("access_token");
+      const report = laporanList.find((r) => r.id === id);
+      const currentStatus = report?.status_tindak_lanjut || "Belum Ditindaklanjuti";
+      const newStatus = currentStatus === "Belum Ditindaklanjuti" ? "Diproses" : "Selesai";
+
+      const response = await fetch(
+        `${API_BASE}/api/laporan/${id}/status?admin_id=${currentUser?.id || 1}`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({
+            status_tindak_lanjut: newStatus,
+          }),
+        },
+      );
+
+      if (!response.ok) throw new Error("Gagal update status");
+
+      setLaporanList((prev) =>
+        prev.map((item) =>
+          item.id === id ? { ...item, status_tindak_lanjut: newStatus } : item,
+        ),
+      );
+      setSuccess(`Laporan #${id} status diubah ke "${newStatus}".`);
+      setTimeout(() => setSuccess(""), 4500);
+    } catch (err) {
+      console.error("Update laporan status error:", err);
+      setError("Gagal memperbarui status laporan.");
+      setTimeout(() => setError(""), 4000);
+    }
   };
 
   const [riwayat, setRiwayat] = useState([]);
@@ -675,6 +705,29 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
               </span>
               <span className="drawer-label">Riwayat Pengambilan</span>
             </button>
+
+            <button
+              type="button"
+              className={`drawer-item ${activeMenu === "laporan" ? "active" : ""}`}
+              onClick={() => {
+                setActiveMenu("laporan");
+                setMobileDrawerOpen(false);
+              }}
+            >
+              <span className="drawer-icon">
+                <svg
+                  width="19"
+                  height="19"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                >
+                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+                </svg>
+              </span>
+              <span className="drawer-label">Laporan Warga</span>
+            </button>
           </nav>
         </div>
 
@@ -927,6 +980,16 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
               </svg>
               {!isSidebarCollapsed && <span>Riwayat Pengambilan</span>}
             </button>
+
+            <button
+              type="button"
+              className={`admin-nav-item ${activeMenu === "laporan" ? "active" : ""}`}
+              onClick={() => setActiveMenu("laporan")}
+              title="Laporan Warga"
+            >
+              <IconMegaphone size={18} />
+              {!isSidebarCollapsed && <span>Laporan Warga</span>}
+            </button>
           </nav>
         </div>
 
@@ -995,6 +1058,7 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
               {activeMenu === "jadwal" && "Jadwal Pengambilan"}
               {activeMenu === "chat" && "Chat ke Warga"}
               {activeMenu === "pengambilan" && "Riwayat Pengambilan"}
+              {activeMenu === "laporan" && "Laporan Warga"}
             </h1>
             <div className="admin-page-date">{getCurrentDate()}</div>
           </div>
@@ -1032,7 +1096,12 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
         {/* DASHBOARD EKSEKUTIF ADMIN */}
         {activeMenu === "dashboard" &&
           (() => {
-            const totalTpsCount = activeTps.length || tpsStats.totalCount || 0;
+            const totalTpsCount =
+              dashboardStats?.total_tps ||
+              tpsList.length ||
+              activeTps.length ||
+              tpsStats.totalCount ||
+              0;
             const criticalTpsList =
               tpsStats.criticalTps ||
               activeTps.filter(
@@ -1080,27 +1149,50 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
               },
             ];
 
+            // Build region stats from API data (sama seperti Superadmin)
             const regionStats = REGIONS.map((reg) => {
-              const list = activeTps.filter((t) => t.wilayahKota === reg.name);
-              const count = list.length || 1;
-              const avg = Math.round(
-                list.reduce(
-                  (acc, t) => acc + (t.kapasitasPersen || t.capacity || 50),
-                  0,
-                ) / count,
+              let regData = dashboardStats?.regions?.find(
+                (r) => r.wilayah_kota === reg.name,
               );
-              const crit = list.filter(
-                (t) => (t.kapasitasPersen || t.capacity || 0) >= 80,
-              ).length;
+
+              if (!regData) {
+                // Fallback: gunakan data TPS dari database
+                const list = tpsList.filter(
+                  (t) => t.wilayah_kota === reg.name,
+                );
+                regData = {
+                  wilayah_kota: reg.name,
+                  total_tps: list.length,
+                  avg_capacity:
+                    list.length > 0
+                      ? Math.round(
+                          list.reduce(
+                            (acc, t) =>
+                              acc + (parseFloat(t.daya_tampung_m3) || 0),
+                            0,
+                          ) / list.length,
+                        )
+                      : 0,
+                  has_capacity_data: list.some((t) => t.daya_tampung_m3),
+                };
+              }
+
+              const avgCapacityValue = regData.avg_capacity || 0;
+              const statusText = regData.has_capacity_data
+                ? "Data Tersedia"
+                : "Data Kapasitas Belum Lengkap";
+              const statusColor = regData.has_capacity_data
+                ? "#10b981"
+                : "#94a3b8";
+
               return {
                 ...reg,
-                totalTps: list.length,
-                avgPct: avg,
-                criticalCount: crit,
-                statusText:
-                  avg >= 80 ? "Kritis" : avg >= 65 ? "Waspada" : "Aman",
-                statusColor:
-                  avg >= 80 ? "#ef4444" : avg >= 65 ? "#f59e0b" : "#10b981",
+                totalTps: regData.total_tps || 0,
+                avgCapacity: Math.round(avgCapacityValue * 10) / 10,
+                criticalCount: 0,
+                statusText,
+                statusColor,
+                hasCapacityData: regData.has_capacity_data,
               };
             });
 
@@ -1182,7 +1274,7 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
                         maxWidth: "680px",
                       }}
                     >
-                      Pemantauan terpusat 231 TPS, neraca volume sampah 5
+                      Pemantauan terpusat {totalTpsCount} TPS, neraca volume sampah 5
                       wilayah, radar TPS overload darurat, dan koordinasi respon
                       aduan warga Surabaya.
                     </p>
@@ -1251,7 +1343,7 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
                         marginTop: "6px",
                       }}
                     >
-                      &uarr; +1.8% vs kemarin &bull; 231 TPS
+                      &uarr; +1.8% vs kemarin &bull; {totalTpsCount} TPS
                     </div>
                   </div>
 
@@ -1422,7 +1514,7 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
                         color: "#475569",
                       }}
                     >
-                      Total 231 TPS Aktif
+                      Total {totalTpsCount} TPS Aktif
                     </span>
                   </div>
 
@@ -1480,11 +1572,9 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
                                 padding: "2px 6px",
                                 borderRadius: "4px",
                                 background:
-                                  reg.statusColor === "#ef4444"
-                                    ? "#fef2f2"
-                                    : reg.statusColor === "#f59e0b"
-                                      ? "#fffbeb"
-                                      : "#f0fdf4",
+                                  reg.statusColor === "#10b981"
+                                    ? "#f0fdf4"
+                                    : "#f1f5f9",
                                 color: reg.statusColor,
                               }}
                             >
@@ -1518,7 +1608,7 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
                                 fontWeight: 600,
                               }}
                             >
-                              {reg.totalTps} TPS ({reg.criticalCount} Kritis)
+                              {reg.totalTps} TPS
                             </span>
                             <strong
                               style={{
@@ -1527,7 +1617,7 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
                                 color: reg.statusColor,
                               }}
                             >
-                              {reg.avgPct}%
+                              {reg.avgCapacity} m³
                             </strong>
                           </div>
                           <div
@@ -1541,13 +1631,25 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
                           >
                             <div
                               style={{
-                                width: `${reg.avgPct}%`,
+                                width: `${Math.min(
+                                  (reg.avgCapacity / 20) * 100,
+                                  100,
+                                )}%`,
                                 height: "100%",
                                 background: reg.statusColor,
                                 borderRadius: "999px",
                                 transition: "width 0.4s ease",
                               }}
                             />
+                          </div>
+                          <div
+                            style={{
+                              fontSize: "0.7rem",
+                              color: "#64748b",
+                              marginTop: "4px",
+                            }}
+                          >
+                            {reg.statusText}
                           </div>
                         </div>
                       </div>
@@ -1968,106 +2070,24 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
         {/* PETA TPS */}
         {activeMenu === "peta-tps" && (
           <div className="admin-content-view">
-            {/* Header Information Banner */}
-            <div
-              style={{
-                background: "linear-gradient(135deg, #064e3b 0%, #047857 55%, #059669 100%)",
-                color: "#ffffff",
-                borderRadius: "16px",
-                padding: "20px 24px",
-                marginBottom: "20px",
-                boxShadow: "0 4px 16px rgba(4, 120, 87, 0.15)",
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                flexWrap: "wrap",
-                gap: "12px",
+            <TpsMapSuperadmin
+              tpsList={tpsList}
+              onTpsClick={(tps) => {
+                if (tps && typeof tps === "object" && tps.id) {
+                  const lat = Number(tps.latitude);
+                  const lng = Number(tps.longitude);
+                  setSelectedTpsDetail({
+                    ...tps,
+                    lat:
+                      tps.latitude != null && Number.isFinite(lat) ? lat : null,
+                    lng:
+                      tps.longitude != null && Number.isFinite(lng)
+                        ? lng
+                        : null,
+                  });
+                }
               }}
-            >
-              <div>
-                <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "6px" }}>
-                  <span
-                    style={{
-                      background: "rgba(255, 255, 255, 0.2)",
-                      fontSize: "0.75rem",
-                      fontWeight: 700,
-                      padding: "3px 10px",
-                      borderRadius: "20px",
-                      letterSpacing: "0.03em",
-                      textTransform: "uppercase",
-                    }}
-                  >
-                    GIS Peta Interaktif
-                  </span>
-                  <span
-                    style={{
-                      background: "#10b981",
-                      color: "#ffffff",
-                      fontSize: "0.75rem",
-                      fontWeight: 700,
-                      padding: "3px 10px",
-                      borderRadius: "20px",
-                    }}
-                  >
-                    Live Monitoring
-                  </span>
-                </div>
-                <h2 style={{ fontSize: "1.3rem", fontWeight: 700, margin: "0 0 4px 0", letterSpacing: "-0.01em" }}>
-                  Peta Sebaran Lokasi TPS Kota Surabaya
-                </h2>
-                <p style={{ margin: 0, fontSize: "0.85rem", opacity: 0.9, maxWidth: "700px" }}>
-                  Pantau titik lokasi Tempat Penampungan Sementara (TPS) di 5 wilayah Kota Surabaya berbasis OpenStreetMap (OSM) dan Citra Satelit secara interaktif.
-                </p>
-              </div>
-
-              <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
-                <div
-                  style={{
-                    background: "rgba(255, 255, 255, 0.12)",
-                    borderRadius: "10px",
-                    padding: "8px 14px",
-                    textAlign: "center",
-                    border: "1px solid rgba(255, 255, 255, 0.15)",
-                  }}
-                >
-                  <div style={{ fontSize: "0.72rem", opacity: 0.85, textTransform: "uppercase", letterSpacing: "0.05em" }}>Total TPS</div>
-                  <div style={{ fontSize: "1.1rem", fontWeight: 800 }}>{activeTps.length || 231} TPS</div>
-                </div>
-                <div
-                  style={{
-                    background: "rgba(255, 255, 255, 0.12)",
-                    borderRadius: "10px",
-                    padding: "8px 14px",
-                    textAlign: "center",
-                    border: "1px solid rgba(255, 255, 255, 0.15)",
-                  }}
-                >
-                  <div style={{ fontSize: "0.72rem", opacity: 0.85, textTransform: "uppercase", letterSpacing: "0.05em" }}>Wilayah Kota</div>
-                  <div style={{ fontSize: "1.1rem", fontWeight: 800 }}>5 Wilayah</div>
-                </div>
-              </div>
-            </div>
-
-            {/* Interactive Leaflet HeroMap */}
-            <div
-              className="admin-card"
-              style={{
-                padding: "0",
-                overflow: "hidden",
-                borderRadius: "16px",
-                border: "1px solid #e2e8f0",
-                boxShadow: "0 4px 20px rgba(0,0,0,0.06)",
-              }}
-            >
-              <AdminTpsMap
-                onOpenTpsModal={(tps) => {
-                  if (tps && typeof tps === "object" && tps.id) {
-                    setSelectedTpsDetail(tps);
-                  }
-                }}
-                height="560px"
-              />
-            </div>
+            />
           </div>
         )}
 
@@ -2176,6 +2196,122 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
                         </td>
                       </tr>
                     ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* LAPORAN WARGA */}
+        {activeMenu === "laporan" && (
+          <div className="admin-content-view">
+            <div className="admin-card full-table-card">
+              <div className="table-header-row">
+                <h3 className="admin-card-title">Laporan Warga</h3>
+              </div>
+              <div className="admin-table-wrap">
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th>WAKTU</th>
+                      <th>PELAPOR</th>
+                      <th>TPS</th>
+                      <th>KATEGORI</th>
+                      <th>DESKRIPSI</th>
+                      <th>STATUS</th>
+                      <th>AKSI</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {laporanList.length === 0 ? (
+                      <tr>
+                        <td colSpan="7" style={{ textAlign: 'center', padding: '40px', color: '#94a3b8' }}>
+                          Tidak ada laporan warga
+                        </td>
+                      </tr>
+                    ) : (
+                      laporanList.map((l) => (
+                        <tr key={l.id}>
+                          <td className="text-muted">
+                            {l.tanggal_lapor ? new Date(l.tanggal_lapor).toLocaleString('id-ID') : '-'}
+                          </td>
+                          <td>
+                            <div style={{ fontWeight: 600 }}>{l.nama_pelapor || '-'}</div>
+                            {l.no_hp_pelapor && (
+                              <div style={{ fontSize: '0.76rem', color: '#64748b' }}>{l.no_hp_pelapor}</div>
+                            )}
+                          </td>
+                          <td style={{ fontWeight: 600 }}>{l.tps_nama || 'TPS #' + l.tps_id}</td>
+                          <td>
+                            <span
+                              style={{
+                                display: 'inline-block',
+                                padding: '2px 8px',
+                                borderRadius: '999px',
+                                fontSize: '0.72rem',
+                                fontWeight: 700,
+                                background:
+                                  l.jenis_laporan === 'Penuh' ? '#fee2e2' :
+                                  l.jenis_laporan === 'Rusak' ? '#fef3c7' :
+                                  l.jenis_laporan === 'Tidak Terawat' ? '#e0e7ff' : '#f3f4f6',
+                                color:
+                                  l.jenis_laporan === 'Penuh' ? '#dc2626' :
+                                  l.jenis_laporan === 'Rusak' ? '#d97706' :
+                                  l.jenis_laporan === 'Tidak Terawat' ? '#4f46e5' : '#374151',
+                              }}
+                            >
+                              {l.jenis_laporan}
+                            </span>
+                          </td>
+                          <td style={{ maxWidth: '300px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {l.deskripsi || '-'}
+                          </td>
+                          <td>
+                            <span
+                              style={{
+                                display: 'inline-block',
+                                padding: '2px 8px',
+                                borderRadius: '999px',
+                                fontSize: '0.72rem',
+                                fontWeight: 700,
+                                background:
+                                  l.status_tindak_lanjut === 'Selesai' ? '#dcfce7' :
+                                  l.status_tindak_lanjut === 'Diproses' ? '#fef3c7' : '#fee2e2',
+                                color:
+                                  l.status_tindak_lanjut === 'Selesai' ? '#166534' :
+                                  l.status_tindak_lanjut === 'Diproses' ? '#d97706' : '#dc2626',
+                              }}
+                            >
+                              {l.status_tindak_lanjut}
+                            </span>
+                          </td>
+                          <td>
+                            {l.status_tindak_lanjut !== 'Selesai' && (
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateLaporanStatus(l.id)}
+                                style={{
+                                  padding: '6px 12px',
+                                  background: '#059669',
+                                  color: '#fff',
+                                  border: 'none',
+                                  borderRadius: '6px',
+                                  fontSize: '0.78rem',
+                                  fontWeight: 600,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                {l.status_tindak_lanjut === 'Diproses' ? 'Selesai' : 'Proses'}
+                              </button>
+                            )}
+                            {l.status_tindak_lanjut === 'Selesai' && (
+                              <span style={{ color: '#16a34a', fontSize: '0.78rem', fontWeight: 600 }}>✓ Selesai</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>
