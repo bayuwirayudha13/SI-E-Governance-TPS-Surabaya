@@ -10,12 +10,13 @@ import { IconBox, IconTruck, IconClock, IconMapPin } from './common/AppIcons';
 export default function TpsDetailModal({ tps, isOpen, onClose, onOpenReport }) {
   if (!isOpen || !tps) return null;
 
-  const persen = tps.kapasitasPersen ?? 50;
-  const isCritical = persen >= 80 || tps.status === 'Kritis' || tps.status === 'Merah';
-  const isWarning = (persen >= 60 && persen < 80) || tps.status === 'Waspada' || tps.status === 'Kuning';
-  const statusColor = isCritical ? '#ef4444' : isWarning ? '#f59e0b' : '#10b981';
-  const statusBadgeClass = isCritical ? 'red' : isWarning ? 'yellow' : 'green';
-  const statusLabel = isCritical ? 'KRITIS (Overload)' : isWarning ? 'WASPADA (Hampir Penuh)' : 'AMAN';
+  const rawPersen = tps.kapasitasPersen ?? tps.persentase_kapasitas ?? null;
+  const hasCapacityData = rawPersen != null;
+  const persen = rawPersen ?? 0;
+  const isCritical = hasCapacityData && (persen >= 80 || tps.status === 'Kritis' || tps.status === 'Merah');
+  const isWarning = hasCapacityData && ((persen >= 60 && persen < 80) || tps.status === 'Waspada' || tps.status === 'Kuning');
+  const statusColor = !hasCapacityData ? '#64748b' : isCritical ? '#ef4444' : isWarning ? '#f59e0b' : '#10b981';
+  const statusLabel = !hasCapacityData ? 'DATA BELUM TERSEDIA' : isCritical ? 'KRITIS (Overload)' : isWarning ? 'WASPADA (Hampir Penuh)' : 'AMAN';
 
   const googleMapsUrl = tps.lat && tps.lng
     ? `https://www.google.com/maps/dir/?api=1&destination=${tps.lat},${tps.lng}`
@@ -83,7 +84,7 @@ export default function TpsDetailModal({ tps, isOpen, onClose, onOpenReport }) {
               fontSize: '0.74rem',
               fontWeight: 800
             }}>
-              {persen}% &bull; {statusLabel}
+              {hasCapacityData ? `${persen}% • ` : ''}{statusLabel}
             </span>
           </div>
 
@@ -110,13 +111,13 @@ export default function TpsDetailModal({ tps, isOpen, onClose, onOpenReport }) {
                 Tingkat Keterisian Sampah Saat Ini
               </span>
               <strong style={{ fontSize: '1.15rem', color: statusColor }}>
-                {persen}%
+                {hasCapacityData ? `${persen}%` : '—'}
               </strong>
             </div>
 
             <div style={{ width: '100%', height: '12px', background: '#e2e8f0', borderRadius: '999px', overflow: 'hidden' }}>
               <div style={{
-                width: `${Math.min(100, Math.max(5, persen))}%`,
+                width: `${hasCapacityData ? Math.min(100, Math.max(0, persen)) : 0}%`,
                 height: '100%',
                 background: statusColor,
                 borderRadius: '999px',

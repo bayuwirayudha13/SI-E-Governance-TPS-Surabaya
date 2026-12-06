@@ -1165,6 +1165,11 @@ img {
   color: #15803d;
 }
 
+.map-tooltip-badge.gray {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
 /* OpenStreetMap Hero Interactive Styles */
 .leaflet-container img,
 .hero-osm-map-canvas img {

@@ -24,7 +24,32 @@ function normalizeTpsData(backendTps) {
   const latitude = hasValidCoordinates ? rawLat : null;
   const longitude = hasValidCoordinates ? rawLng : null;
   const dayaTampungM3 = toOptionalNumber(backendTps.daya_tampung_m3);
+  const persentase = toOptionalNumber(backendTps.persentase_kapasitas);
+  const persentaseTersisa = toOptionalNumber(backendTps.persentase_tersisa);
+  const volumeAktualM3 = toOptionalNumber(backendTps.volume_aktual_m3);
+  const statusKapasitas = backendTps.status_kapasitas || null;
+  const hasMonitoring =
+    Boolean(backendTps.ada_monitoring_terverifikasi) || persentase !== null;
   const isInactive = backendTps.status !== 'Aktif';
+
+  const statusColor = isInactive
+    ? 'gray'
+    : statusKapasitas === 'Kritis'
+      ? 'red'
+      : statusKapasitas === 'Waspada'
+        ? 'yellow'
+        : statusKapasitas === 'Aman'
+          ? 'green'
+          : null;
+  const dotColor = isInactive
+    ? '#94a3b8'
+    : statusKapasitas === 'Kritis'
+      ? '#ef4444'
+      : statusKapasitas === 'Waspada'
+        ? '#f59e0b'
+        : statusKapasitas === 'Aman'
+          ? '#10b981'
+          : '#64748b';
 
   return {
     id: backendTps.id,
@@ -43,16 +68,30 @@ function normalizeTpsData(backendTps) {
     jenisTps: backendTps.jenis_tps ?? null,
     jumlahContainer: backendTps.jumlah_container ?? null,
     dayaTampungM3,
+    daya_tampung_m3: dayaTampungM3,
     kapasitasM3: dayaTampungM3,
     status: backendTps.status,
-    // Occupancy is not present in the current backend schema; do not fabricate it.
-    statusColor: isInactive ? 'gray' : null,
-    statusText: isInactive ? 'Nonaktif' : 'Data keterisian belum tersedia',
-    dotColor: isInactive ? '#94a3b8' : '#64748b',
-    capacity: null,
-    kapasitasPersen: null,
+    statusColor,
+    statusText: isInactive
+      ? 'Nonaktif'
+      : statusKapasitas || 'Data keterisian belum tersedia',
+    dotColor,
+    status_kapasitas: statusKapasitas,
+    persentase_kapasitas: persentase,
+    persentase_tersisa: persentaseTersisa,
+    volume_aktual_m3: volumeAktualM3,
+    volumeAktualM3,
+    ada_monitoring_terverifikasi: hasMonitoring,
+    adaMonitoringTerverifikasi: hasMonitoring,
+    waktu_monitoring_terakhir: backendTps.waktu_monitoring_terakhir || null,
+    waktuMonitoringTerakhir: backendTps.waktu_monitoring_terakhir || null,
+    capacity: persentase,
+    kapasitasPersen: persentase,
     jamOperasional: null,
-    terakhirUpdate: backendTps.tanggal_update || null,
+    terakhirUpdate:
+      backendTps.waktu_monitoring_terakhir ||
+      backendTps.tanggal_update ||
+      null,
     tanggal_update: backendTps.tanggal_update || null,
     catatan: backendTps.catatan || null,
     sumber_data: backendTps.sumber_data || null

@@ -10,7 +10,7 @@ from models.tps import TPS
 from models.users import User
 from models.warga import Warga
 from models.wilayah import Kecamatan, Kelurahan
-from schemas.tps_schema import TPSCreate, TPSResponse, TPSUpdate
+from schemas.tps_schema import TPSCreate, TPSPublicResponse, TPSResponse, TPSUpdate
 from services.tps_service import (
     get_active_public_tps,
     get_active_public_tps_with_coords,
@@ -21,12 +21,13 @@ from sqlalchemy.orm import Session, joinedload
 router = APIRouter(prefix="/tps", tags=["TPS Management"])
 
 
-@router.get("/public", response_model=List[TPSResponse])
+@router.get("/public", response_model=List[TPSPublicResponse])
 def get_public_tps(db: Session = Depends(get_db)):
     """
     Get all active TPS for public display.
     No authentication required.
     Includes TPS without coordinates, but returns lat/lng for those that have them.
+    Also includes the latest approved monitoring fill level when available.
     """
     tps_list = get_active_public_tps_with_coords(db)
     return tps_list

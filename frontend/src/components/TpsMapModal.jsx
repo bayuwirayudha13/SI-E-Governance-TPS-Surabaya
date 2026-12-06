@@ -321,8 +321,10 @@ export default function TpsMapModal({ isOpen, onClose, initialReportTps }) {
                   filteredList.map((tps) => {
                     const isCritical = tps.status_kapasitas === 'Kritis' || tps.status === 'Merah';
                     const isWarning = tps.status_kapasitas === 'Waspada' || tps.status === 'Kuning';
-                    const badgeClass = isCritical ? 'red' : isWarning ? 'yellow' : 'green';
-                    const pct = tps.persentase_kapasitas ?? tps.kapasitasPersen ?? 0;
+                    const pct = tps.persentase_kapasitas ?? tps.kapasitasPersen ?? null;
+                    const hasCapacityData = pct != null;
+                    const badgeClass = !hasCapacityData ? 'gray' : isCritical ? 'red' : isWarning ? 'yellow' : 'green';
+                    const pctValue = pct ?? 0;
                     
                     return (
                       <div
@@ -341,10 +343,10 @@ export default function TpsMapModal({ isOpen, onClose, initialReportTps }) {
                         }}
                       >
                         <div style={{ flex: 1 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '4px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '4px', flexWrap: 'wrap' }}>
                             <strong style={{ fontSize: '1rem', color: '#0f172a' }}>{tps.nama}</strong>
                             <span className={`map-tooltip-badge ${badgeClass}`} style={{ margin: 0 }}>
-                              {pct > 0 ? `${pct}% • ` : ''}{tps.status_kapasitas || tps.statusText || (isCritical ? 'Kritis' : isWarning ? 'Waspada' : 'Aman')}
+                              {pct != null ? `${pct}% • ` : ''}{tps.status_kapasitas || tps.statusText || (isCritical ? 'Kritis' : isWarning ? 'Waspada' : 'Aman')}
                             </span>
                           </div>
 
@@ -352,7 +354,9 @@ export default function TpsMapModal({ isOpen, onClose, initialReportTps }) {
                             Kec. {tps.kecamatan || '—'} &bull; Lokasi: {tps.lokasi || '—'}
                           </div>
                           <div style={{ fontSize: '0.75rem', color: '#059669', marginTop: '3px' }}>
-                            Daya tampung: {tps.daya_tampung_m3 || tps.kapasitasM3 || '—'} m³ &bull; Status: {tps.status}
+                            Daya tampung: {tps.daya_tampung_m3 || tps.kapasitasM3 || '—'} m³
+                            {tps.volume_aktual_m3 != null ? ` • Terisi: ${tps.volume_aktual_m3} m³` : ''}
+                            {' • Operasional: '}{tps.status}
                           </div>
                         </div>
 
@@ -367,9 +371,9 @@ export default function TpsMapModal({ isOpen, onClose, initialReportTps }) {
                             marginBottom: '6px'
                           }}>
                             <div style={{
-                              width: `${pct}%`,
+                              width: `${pctValue}%`,
                               height: '100%',
-                              background: isCritical ? '#ef4444' : isWarning ? '#f59e0b' : '#10b981',
+                              background: !hasCapacityData ? '#cbd5e1' : isCritical ? '#ef4444' : isWarning ? '#f59e0b' : '#10b981',
                               borderRadius: '999px'
                             }}></div>
                           </div>

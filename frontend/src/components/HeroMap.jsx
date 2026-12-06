@@ -185,10 +185,11 @@ export default function HeroMap({ onOpenTpsModal, onOpenDetail, onOpenReport }) 
       if (isNaN(lat) || isNaN(lng)) return;
 
       const isInactive = tps.status === 'Tidak Aktif';
-      const isCritical = tps.status_kapasitas === 'Kritis' || tps.status === 'Merah';
-      const isWarning = tps.status_kapasitas === 'Waspada' || tps.status === 'Kuning';
-      const badgeClass = isInactive ? 'gray' : isCritical ? 'red' : isWarning ? 'yellow' : 'green';
-      const pinColor = isInactive ? '#94a3b8' : isCritical ? '#ef4444' : isWarning ? '#f59e0b' : '#10b981';
+      const hasCapacityData = tps.persentase_kapasitas != null || tps.kapasitasPersen != null;
+      const isCritical = hasCapacityData && (tps.status_kapasitas === 'Kritis' || tps.status === 'Merah');
+      const isWarning = hasCapacityData && (tps.status_kapasitas === 'Waspada' || tps.status === 'Kuning');
+      const badgeClass = isInactive || !hasCapacityData ? 'gray' : isCritical ? 'red' : isWarning ? 'yellow' : 'green';
+      const pinColor = isInactive ? '#94a3b8' : !hasCapacityData ? '#64748b' : isCritical ? '#ef4444' : isWarning ? '#f59e0b' : '#10b981';
 
       // Custom pulsing HTML marker
       const customIcon = L.divIcon({
