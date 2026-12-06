@@ -4,6 +4,7 @@ import AdminChat from "./AdminChat";
 import TpsMapSuperadmin from "./TpsMapSuperadmin";
 import TpsDetailModal from "./TpsDetailModal";
 import MonitoringVerificationPanel from "./MonitoringVerificationPanel";
+import { petugasTpsApi } from "../api/petugasTps";
 import { 
   IconTruck, 
   IconTrendingUp, 
@@ -34,6 +35,7 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
   const [success, setSuccess] = useState("");
   const [activeTps, setActiveTps] = useState([]);
   const [tpsList, setTpsList] = useState([]);
+  const [approvedMonitoringReports, setApprovedMonitoringReports] = useState([]);
   const [tpsStats, setTpsStats] = useState({});
   const [dashboardStats, setDashboardStats] = useState({
     total_tps: 0,
@@ -164,6 +166,9 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
     if (activeMenu === "dashboard" || activeMenu === "laporan") {
       loadLaporan();
     }
+    if (activeMenu === "dashboard") {
+      loadMonitoringStats();
+    }
     if (activeMenu === "pengambilan") {
       loadRiwayat();
     }
@@ -194,6 +199,16 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
       console.error("Load laporan localStorage error:", err);
     }
     setLaporanList([]);
+  };
+
+  const loadMonitoringStats = async () => {
+    try {
+      const data = await petugasTpsApi.getApprovedReports();
+      setApprovedMonitoringReports(Array.isArray(data) ? data : []);
+    } catch (err) {
+      console.error("Load monitoring stats error:", err);
+      setApprovedMonitoringReports([]);
+    }
   };
 
   const handleDispatchTruck = (tps) => {
@@ -1102,21 +1117,71 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
               activeTps.length ||
               tpsStats.totalCount ||
               0;
-            const criticalTpsList =
-              tpsStats.criticalTps ||
-              activeTps.filter(
-                (t) => (t.kapasitasPersen || t.capacity || 0) >= 80,
-              );
-            const avgCapacityPercent =
-              tpsStats.avgCapacityPercent ||
-              (totalTpsCount > 0
-                ? Math.round(
-                    activeTps.reduce(
-                      (acc, t) => acc + (t.kapasitasPersen || t.capacity || 50),
+            // Ambil laporan monitoring terbaru per TPS dari backend
+            const latestMonitoringByTps = new Map();
+            approvedMonitoringReports.forEach((report) => {
+              const key = String(report.tps_id);
+              const previous = latestMonitoringByTps.get(key);
+              const currentTime = new Date(
+                report.waktu_monitoring || report.waktu_verifikasi || 0,
+              ).getTime();
+              const previousTime = previous
+                ? new Date(
+                    previous.waktu_monitoring ||
+                      previous.waktu_verifikasi ||
                       0,
-                    ) / totalTpsCount,
+                  ).getTime()
+                : -1;
+              if (!previous || currentTime >= previousTime) {
+                latestMonitoringByTps.set(key, report);
+              }
+            });
+            const latestMonitoringReports = Array.from(
+              latestMonitoringByTps.values(),
+            );
+            const monitoredTpsCount = latestMonitoringReports.length;
+            const monitoredVolume = latestMonitoringReports.reduce(
+              (sum, report) =>
+                sum + (parseFloat(report.volume_aktual_m3) || 0),
+              0,
+            );
+            const avgCapacityPercent =
+              monitoredTpsCount > 0
+                ? Math.round(
+                    latestMonitoringReports.reduce(
+                      (sum, report) =>
+                        sum + (parseFloat(report.persentase_kapasitas) || 0),
+                      0,
+                    ) / monitoredTpsCount,
                   )
-                : 0);
+                : 0;
+            const tpsById = new Map(
+              tpsList.map((tps) => [String(tps.id), tps]),
+            );
+            const criticalTpsList = latestMonitoringReports
+              .filter(
+                (report) =>
+                  (parseFloat(report.persentase_kapasitas) || 0) >= 80,
+              )
+              .map((report) => {
+                const tps = tpsById.get(String(report.tps_id)) || {};
+                return {
+                  ...tps,
+                  id: report.tps_id,
+                  nama:
+                    report.tps_nama ||
+                    tps.nama ||
+                    `TPS ${report.tps_id}`,
+                  kecamatan: tps.kecamatan || "—",
+                  wilayahKota: tps.wilayah_kota || "—",
+                  dayaTampungM3: tps.daya_tampung_m3,
+                  kapasitasPersen:
+                    parseFloat(report.persentase_kapasitas) || 0,
+                  volumeAktualM3:
+                    parseFloat(report.volume_aktual_m3) || 0,
+                };
+              })
+              .sort((a, b) => b.kapasitasPersen - a.kapasitasPersen);
             const pendingReports = laporanList.filter(
               (l) => l.status_tindak_lanjut !== "Selesai",
             );
@@ -1329,11 +1394,13 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
                   <div className="admin-stat-card">
                     <div className="stat-card-header">
                       <div className="stat-icon-wrap icon-blue"><IconTruck size={20} /></div>
-                      <span className="stat-badge-live">ESTIMASI</span>
+                      <span className="stat-badge-live">MONITORING</span>
                     </div>
-                    <div className="stat-card-number">1.846 m³</div>
+                    <div className="stat-card-number">
+                      {monitoredVolume.toFixed(1)} m³
+                    </div>
                     <div className="stat-card-label">
-                      Volume Sampah Masuk / Hari
+                      Volume Sampah Terpantau
                     </div>
                     <div
                       style={{
@@ -1343,7 +1410,8 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
                         marginTop: "6px",
                       }}
                     >
-                      &uarr; +1.8% vs kemarin &bull; {totalTpsCount} TPS
+                      {monitoredTpsCount} TPS dimonitor &bull;{" "}
+                      {totalTpsCount} TPS terdaftar
                     </div>
                   </div>
 
@@ -1367,7 +1435,9 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
                         marginTop: "6px",
                       }}
                     >
-                      Optimal &bull; Target Kota &lt; 75%
+                      {monitoredTpsCount > 0
+                        ? `Dari ${monitoredTpsCount} TPS dimonitor`
+                        : "Belum ada monitoring terverifikasi"}
                     </div>
                   </div>
 
@@ -1413,12 +1483,15 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
                     <div
                       style={{
                         fontSize: "0.74rem",
-                        color: "#dc2626",
+                        color:
+                          criticalTpsList.length > 0 ? "#dc2626" : "#059669",
                         fontWeight: 700,
                         marginTop: "6px",
                       }}
                     >
-                      Perlu Dispatch Dump Truck
+                      {criticalTpsList.length > 0
+                        ? "Perlu Dispatch Dump Truck"
+                        : "Tidak Ada TPS Kritis"}
                     </div>
                   </div>
 
