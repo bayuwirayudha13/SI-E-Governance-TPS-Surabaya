@@ -64,7 +64,9 @@ app = FastAPI(title="SampahPintar API")
 # CORS
 cors_origins_env = os.getenv(
     "CORS_ALLOW_ORIGINS",
-    "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173",
+    "https://si-e-governance-tps-surabaya.pages.dev,"
+    "http://localhost:5173,http://127.0.0.1:5173,"
+    "http://localhost:4173,http://127.0.0.1:4173",
 )
 allow_origins = [
     origin.strip() for origin in cors_origins_env.split(",") if origin.strip()
