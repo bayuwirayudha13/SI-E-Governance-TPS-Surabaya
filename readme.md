@@ -400,7 +400,7 @@ npm run preview    # uji hasil build
 | Kontributor | Peran | GitHub |
 |---|---|---|
 | **Bayu Wirayudha** | Pengembang Backend & pemilik repository | [@bayuwirayudha13](https://github.com/bayuwirayudha13) |
-| **Hanif Wijayanto** | Pengembang Frontend| — |
+| **Hanif Wijayanto** | Pengembang Frontend| [@hanifwijayanto32](https://github.com/hanifwijayanto32) |
 
 Kontribusi mencakup perancangan arsitektur, backend FastAPI, frontend React, integrasi peta TPS, monitoring kapasitas, laporan warga, live chat, serta dokumentasi proyek.
 
