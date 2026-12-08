@@ -28,7 +28,25 @@ import KelurahanMap from "./KelurahanMap";
 import WargaChat from "./WargaChat";
 import LaporanWargaModal from "./LaporanWargaModal";
 
+
 console.log("API BASE URL:", API_BASE_URL);
+// Mengatasi URL foto Supabase dan URL foto lokal/relatif
+const resolveFotoUrl = (fotoUrl) => {
+  if (!fotoUrl) return "";
+
+  let url = String(fotoUrl).trim();
+
+  // Perbaiki URL https// yang salah
+  url = url.replace(/^(https?)\/\//i, "$1://");
+
+  // URL Supabase langsung digunakan
+  if (/^https?:\/\//i.test(url)) {
+    return url;
+  }
+
+  // Path relatif menggunakan alamat backend
+  return `${API_BASE_URL.replace(/\/+$/, "")}/${url.replace(/^\/+/, "")}`;
+};
 
 // Real Scannable QR Code Component
 function RealQRCode({ text, size = 210, color = "#166534", onGenerated }) {
@@ -3240,9 +3258,10 @@ export default function WargaPanel({ onLogout, wargaId, currentUser }) {
                       {item.foto_bukti_url && (
                         <button
                           onClick={() => {
-                            setSelectedScanFoto(
-                              `${API_BASE_URL}${item.foto_bukti_url}`,
-                            );
+                              console.log("URL FOTO ASLI:", item.foto_bukti_url);
+                                console.log("URL FOTO HASIL:", resolveFotoUrl(item.foto_bukti_url));
+
+                                setSelectedScanFoto(resolveFotoUrl(item.foto_bukti_url));
                             setShowScanFotoModal(true);
                           }}
                           style={{
@@ -3582,7 +3601,7 @@ export default function WargaPanel({ onLogout, wargaId, currentUser }) {
                       {currentSetoran.foto_bukti_url && (
                         <div style={{ marginTop: "14px" }}>
                           <a
-                            href={`${API_BASE_URL}${currentSetoran.foto_bukti_url}`}
+                            href={resolveFotoUrl(currentSetoran.foto_bukti_url)}
                             target="_blank"
                             rel="noreferrer"
                             style={{
