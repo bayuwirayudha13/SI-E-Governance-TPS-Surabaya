@@ -1398,23 +1398,23 @@ export default function AuthPage({
               <button
                 type="button"
                 className={`auth-toggle-btn ${
-                  activeTab === "daftar" ? "active" : ""
-                }`}
-                onClick={() => setActiveTab("daftar")}
-                id="tab-toggle-daftar"
-              >
-                Daftar
-              </button>
-
-              <button
-                type="button"
-                className={`auth-toggle-btn ${
                   activeTab === "masuk" ? "active" : ""
                 }`}
                 onClick={() => setActiveTab("masuk")}
                 id="tab-toggle-masuk"
               >
                 Masuk
+              </button>
+
+              <button
+                type="button"
+                className={`auth-toggle-btn ${
+                  activeTab === "daftar" ? "active" : ""
+                }`}
+                onClick={() => setActiveTab("daftar")}
+                id="tab-toggle-daftar"
+              >
+                Daftar
               </button>
             </div>
 
@@ -1901,12 +1901,12 @@ export default function AuthPage({
               </button>
             </form>
 
-            {/* GANTI & LUPA PASSWORD (HANYA MUNCUL DI LOGIN) */}
+            {/* LUPA PASSWORD (HANYA MUNCUL DI LOGIN) */}
             {activeTab === "masuk" && (
               <div
                 style={{
                   display: "flex",
-                  justifyContent: "space-between",
+                  justifyContent: "center",
                   alignItems: "center",
                   marginTop: "14px",
                   width: "100%",
@@ -1915,36 +1915,14 @@ export default function AuthPage({
                 <button
                   type="button"
                   className="forgot-password-btn"
-                  onClick={() => {
-                    setForgotPassword(true);
-                    setResetStep("password");
-                    setOtpStatus(null);
-                  }}
-                  id="btn-ganti-password"
+                  onClick={handleForgotPassword}
+                  id="btn-lupa-password"
                   style={{
                     background: "none",
                     border: "none",
                     color: "#136c43",
                     fontSize: "0.86rem",
                     fontWeight: "600",
-                    cursor: "pointer",
-                    padding: "0",
-                  }}
-                >
-                  Ganti Password
-                </button>
-
-                <button
-                  type="button"
-                  className="forgot-password-btn"
-                  onClick={handleForgotPassword}
-                  id="btn-lupa-password"
-                  style={{
-                    background: "none",
-                    border: "none",
-                    color: "#64748b",
-                    fontSize: "0.86rem",
-                    fontWeight: "500",
                     cursor: "pointer",
                     padding: "0",
                   }}
