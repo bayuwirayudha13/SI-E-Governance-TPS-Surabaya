@@ -190,6 +190,135 @@
   background: #b91c1c;
 }
 
+.monitoring-verification__history {
+  margin-top: 32px;
+  padding-top: 24px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.monitoring-verification__history-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.monitoring-verification__history-header h2 {
+  margin: 0;
+}
+
+.monitoring-verification__history-header p {
+  margin: 6px 0 0;
+  color: #64748b;
+}
+
+.monitoring-verification__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.monitoring-verification__filters button {
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  padding: 6px 12px;
+  background: #fff;
+  color: #334155;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.monitoring-verification__filters button.is-active {
+  border-color: #15803d;
+  background: #15803d;
+  color: #fff;
+}
+
+.monitoring-verification__table-wrapper {
+  overflow-x: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+.monitoring-verification__table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 900px;
+  font-size: 0.88rem;
+}
+
+.monitoring-verification__table th,
+.monitoring-verification__table td {
+  padding: 12px 14px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.monitoring-verification__table th {
+  color: #475569;
+  background: #f8fafc;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.monitoring-verification__table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.monitoring-verification__table td strong {
+  display: block;
+  font-weight: 700;
+}
+
+.monitoring-verification__badge {
+  display: inline-block;
+  padding: 4px 8px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.monitoring-verification__badge.is-approved {
+  color: #166534;
+  background: #dcfce7;
+}
+
+.monitoring-verification__badge.is-rejected {
+  color: #991b1b;
+  background: #fee2e2;
+}
+
+.monitoring-verification__history-note {
+  display: block;
+  margin-top: 4px;
+  color: #64748b;
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+
+.monitoring-verification__history-link {
+  color: #15803d;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.monitoring-verification__history-link:hover {
+  text-decoration: underline;
+}
+
+.monitoring-verification__history-muted {
+  color: #94a3b8;
+}
+
 @media (max-width: 900px) {
   .monitoring-verification__card {
     grid-template-columns: minmax(0, 1fr) minmax(170px, 220px);
@@ -205,7 +334,8 @@
     padding: 16px;
   }
 
-  .monitoring-verification__header {
+  .monitoring-verification__header,
+  .monitoring-verification__history-header {
     align-items: flex-start;
     flex-direction: column;
   }

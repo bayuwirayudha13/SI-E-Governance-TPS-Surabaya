@@ -19,16 +19,27 @@ const TILE_URLS = {
   }
 };
 
-export default function HeroMap({ onOpenTpsModal }) {
+export default function HeroMap({ onOpenTpsModal, onOpenDetail, onOpenReport }) {
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const tileLayerRef = useRef(null);
   const markersLayerRef = useRef(null);
+  const tpsDataRef = useRef([]);
+  const actionsRef = useRef({});
 
   const [mapType, setMapType] = useState('osm'); // 'osm' | 'satellite'
   const [filterStatus, setFilterStatus] = useState('Semua'); // 'Semua' | 'Aman' | 'Waspada' | 'Kritis'
   const [tpsData, setTpsData] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
+
+  // Simpan data & callback terbaru agar bisa dipakai event delegation peta
+  useEffect(() => {
+    tpsDataRef.current = tpsData;
+  }, [tpsData]);
+
+  useEffect(() => {
+    actionsRef.current = { onOpenTpsModal, onOpenDetail, onOpenReport };
+  }, [onOpenTpsModal, onOpenDetail, onOpenReport]);
 
   // Load TPS from API on mount
   useEffect(() => {
@@ -76,6 +87,43 @@ export default function HeroMap({ onOpenTpsModal }) {
       const markersLayer = L.layerGroup().addTo(map);
       markersLayerRef.current = markersLayer;
 
+      // Event delegation untuk tombol di dalam popup marker
+      const mapContainer = mapContainerRef.current;
+      const handlePopupAction = (event) => {
+        if (!(event.target instanceof Element)) return;
+        const button = event.target.closest('button[data-action]');
+        if (!button) return;
+
+        event.preventDefault();
+        event.stopPropagation();
+
+        const action = button.getAttribute('data-action');
+        const tpsId = button.getAttribute('data-tps-id');
+        const tps = tpsDataRef.current.find(
+          (item) => String(item.id) === String(tpsId)
+        );
+        if (!tps) return;
+
+        const {
+          onOpenTpsModal: openModal,
+          onOpenDetail: openDetail,
+          onOpenReport: openReport
+        } = actionsRef.current;
+
+        if (mapInstanceRef.current) mapInstanceRef.current.closePopup();
+
+        if (action === 'report') {
+          if (openReport) openReport(tps);
+          else if (openDetail) openDetail(tps);
+          else if (openModal) openModal(tps);
+        } else if (openDetail) {
+          openDetail(tps);
+        } else if (openModal) {
+          openModal(tps);
+        }
+      };
+      mapContainer.addEventListener('click', handlePopupAction);
+
       mapInstanceRef.current = map;
 
       // Invalidate size in stages to ensure full canvas coverage
@@ -87,6 +135,7 @@ export default function HeroMap({ onOpenTpsModal }) {
 
       return () => {
         timers.forEach((t) => clearTimeout(t));
+        mapContainer.removeEventListener('click', handlePopupAction);
         if (mapInstanceRef.current) {
           mapInstanceRef.current.remove();
           mapInstanceRef.current = null;
@@ -136,10 +185,11 @@ export default function HeroMap({ onOpenTpsModal }) {
       if (isNaN(lat) || isNaN(lng)) return;
 
       const isInactive = tps.status === 'Tidak Aktif';
-      const isCritical = tps.status_kapasitas === 'Kritis' || tps.status === 'Merah';
-      const isWarning = tps.status_kapasitas === 'Waspada' || tps.status === 'Kuning';
-      const badgeClass = isInactive ? 'gray' : isCritical ? 'red' : isWarning ? 'yellow' : 'green';
-      const pinColor = isInactive ? '#94a3b8' : isCritical ? '#ef4444' : isWarning ? '#f59e0b' : '#10b981';
+      const hasCapacityData = tps.persentase_kapasitas != null || tps.kapasitasPersen != null;
+      const isCritical = hasCapacityData && (tps.status_kapasitas === 'Kritis' || tps.status === 'Merah');
+      const isWarning = hasCapacityData && (tps.status_kapasitas === 'Waspada' || tps.status === 'Kuning');
+      const badgeClass = isInactive || !hasCapacityData ? 'gray' : isCritical ? 'red' : isWarning ? 'yellow' : 'green';
+      const pinColor = isInactive ? '#94a3b8' : !hasCapacityData ? '#64748b' : isCritical ? '#ef4444' : isWarning ? '#f59e0b' : '#10b981';
 
       // Custom pulsing HTML marker
       const customIcon = L.divIcon({
@@ -177,13 +227,24 @@ export default function HeroMap({ onOpenTpsModal }) {
             <div class="osm-popup-bar-fill ${badgeClass}" style="width: ${tps.persentase_kapasitas ?? tps.kapasitasPersen}%;"></div>
           </div>
           ` : ''}
-          <button 
-            type="button" 
-            id="osm-btn-${tps.id}"
-            class="osm-popup-action-btn"
-          >
-            Lihat Detail & Lapor Kendala &rarr;
-          </button>
+          <div class="osm-popup-actions">
+            <button 
+              type="button" 
+              data-action="detail"
+              data-tps-id="${tps.id}"
+              class="osm-popup-action-btn is-detail"
+            >
+              Lihat Detail
+            </button>
+            <button 
+              type="button" 
+              data-action="report"
+              data-tps-id="${tps.id}"
+              class="osm-popup-action-btn is-report"
+            >
+              Laporkan Kendala
+            </button>
+          </div>
         </div>
       `;
 
@@ -199,19 +260,9 @@ export default function HeroMap({ onOpenTpsModal }) {
         }
       });
 
-      marker.on('popupopen', () => {
-        const actionBtn = document.getElementById(`osm-btn-${tps.id}`);
-        if (actionBtn) {
-          actionBtn.onclick = (e) => {
-            e.stopPropagation();
-            if (onOpenTpsModal) onOpenTpsModal(tps);
-          };
-        }
-      });
-
       marker.addTo(markersGroup);
     });
-  }, [filterStatus, tpsData, isLoading, onOpenTpsModal]);
+  }, [filterStatus, tpsData, isLoading]);
 
   // Reset view to center of Surabaya
   const handleResetView = () => {

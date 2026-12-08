@@ -68,11 +68,15 @@ def get_pending_tps_monitoring_reports(db: Session) -> List[TPSMonitoringReport]
 
 def get_approved_tps_monitoring_reports(db: Session) -> List[TPSMonitoringReport]:
     """Get all approved tps_monitoring_reports (status = 'Disetujui')"""
-    return db.query(TPSMonitoringReport).filter(TPSMonitoringReport.status_verifikasi == 'Disetujui').all()
+    return db.query(TPSMonitoringReport).filter(
+        TPSMonitoringReport.status_verifikasi == 'Disetujui'
+    ).order_by(TPSMonitoringReport.waktu_verifikasi.desc(), TPSMonitoringReport.id.desc()).all()
 
 def get_rejected_tps_monitoring_reports(db: Session) -> List[TPSMonitoringReport]:
     """Get all rejected tps_monitoring_reports (status = 'Ditolak')"""
-    return db.query(TPSMonitoringReport).filter(TPSMonitoringReport.status_verifikasi == 'Ditolak').all()
+    return db.query(TPSMonitoringReport).filter(
+        TPSMonitoringReport.status_verifikasi == 'Ditolak'
+    ).order_by(TPSMonitoringReport.waktu_verifikasi.desc(), TPSMonitoringReport.id.desc()).all()
 
 def approve_tps_monitoring_report(db: Session, report_id: int, verifikator_id: int, alasan_penolakan: Optional[str] = None) -> Optional[TPSMonitoringReport]:
     """Approve tps_monitoring_report"""

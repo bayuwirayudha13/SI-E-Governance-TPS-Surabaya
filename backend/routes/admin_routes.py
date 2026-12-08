@@ -26,7 +26,7 @@ from schemas.user_schema import (
     PetugasUpdate,
 )
 from sqlalchemy import func
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 from models.wilayah import Kecamatan, Kelurahan
 from services.petugas_tps_assignment_service import validate_petugas_tps_scope
@@ -403,17 +403,73 @@ def delete_user_account(
         )
 
     try:
+        # Bersihkan referensi ke user sebelum menghapus, supaya foreign key
+        # tidak memblokir penghapusan akun petugas yang sudah punya riwayat.
+        from models.chat import ChatConversation
+        from models.laporan import LaporanWarga
+        from models.pengambilan import PengambilanSampah
+        from models.scan_history import ScanHistory
+        from models.setoran import SetoranSampah
+        from models.token import RefreshToken, TokenRevocation
+        from models.tps_monitoring_report import TPSMonitoringReport
+
+        # Riwayat setoran/pengambilan tetap disimpan, hanya tautan petugas dikosongkan.
+        db.query(SetoranSampah).filter(
+            SetoranSampah.petugas_id == user.id
+        ).update({SetoranSampah.petugas_id: None}, synchronize_session=False)
+        # Kolom pengambilan_sampah.petugas_id NOT NULL dan FK-nya ON DELETE CASCADE,
+        # jadi baris pengambilan milik petugas ikut dihapus.
+        db.query(PengambilanSampah).filter(
+            PengambilanSampah.petugas_id == user.id
+        ).delete(synchronize_session=False)
+        db.query(ScanHistory).filter(
+            ScanHistory.petugas_id == user.id
+        ).update({ScanHistory.petugas_id: None}, synchronize_session=False)
+
+        # Referensi penanganan/verifikasi oleh user dikosongkan.
+        db.query(LaporanWarga).filter(
+            LaporanWarga.ditindaklanjuti_oleh == user.id
+        ).update({LaporanWarga.ditindaklanjuti_oleh: None}, synchronize_session=False)
+        db.query(ChatConversation).filter(
+            ChatConversation.assigned_petugas_id == user.id
+        ).update(
+            {ChatConversation.assigned_petugas_id: None}, synchronize_session=False
+        )
+        db.query(TPSMonitoringReport).filter(
+            TPSMonitoringReport.diverifikasi_oleh == user.id
+        ).update(
+            {TPSMonitoringReport.diverifikasi_oleh: None}, synchronize_session=False
+        )
+
+        # Laporan monitoring wajib punya petugas_id, jadi laporan milik user dihapus.
+        db.query(TPSMonitoringReport).filter(
+            TPSMonitoringReport.petugas_id == user.id
+        ).delete(synchronize_session=False)
+        db.query(PetugasTPSAssignment).filter(
+            PetugasTPSAssignment.user_id == user.id
+        ).delete(synchronize_session=False)
+
+        # Token login user juga dibersihkan agar tidak ada sesi menggantung.
+        db.query(RefreshToken).filter(RefreshToken.user_id == user.id).delete(
+            synchronize_session=False
+        )
+        db.query(TokenRevocation).filter(TokenRevocation.user_id == user.id).delete(
+            synchronize_session=False
+        )
+
         db.delete(user)
         db.commit()
-    except Exception as e:
+    except IntegrityError as exc:
         db.rollback()
-        err_str = str(e)
-        if "IntegrityError" in err_str or "foreign key" in err_str.lower():
-            raise HTTPException(
-                status_code=400,
-                detail="Gagal menghapus: pengguna ini memiliki data terkait (contoh: setoran sampah). Nonaktifkan atau hapus data terkait terlebih dahulu.",
-            )
-        raise HTTPException(status_code=500, detail=f"Gagal menghapus pengguna: {err_str}")
+        raise HTTPException(
+            status_code=400,
+            detail="Gagal menghapus: masih ada data lain yang terkait dengan pengguna ini.",
+        ) from exc
+    except SQLAlchemyError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=500, detail=f"Gagal menghapus pengguna: {str(exc)}"
+        ) from exc
     return {"message": "User berhasil dihapus"}
 
 

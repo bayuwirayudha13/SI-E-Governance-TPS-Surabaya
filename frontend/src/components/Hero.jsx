@@ -1,7 +1,7 @@
 import React from 'react';
 import HeroMap from './HeroMap';
 
-export default function Hero({ onOpenTpsModal, onOpenTpsDetail }) {
+export default function Hero({ onOpenTpsModal, onOpenTpsDetail, onOpenReport }) {
   return (
     <section id="beranda" className="hero-section">
       <div className="hero-contour-bg"></div>
@@ -28,11 +28,23 @@ export default function Hero({ onOpenTpsModal, onOpenTpsDetail }) {
                   <path d="M5 12h14M12 5l7 7-7 7"/>
                 </svg>
               </button>
+
+              <a href="#pantau-laporan" className="btn-hero-login" id="hero-track-btn">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="11" cy="11" r="7" />
+                  <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                </svg>
+                <span>Pantau Laporan</span>
+              </a>
             </div>
           </div>
 
           {/* Right Column: Interactive OpenStreetMap (OSM) */}
-          <HeroMap onOpenTpsModal={onOpenTpsDetail || onOpenTpsModal} />
+          <HeroMap
+            onOpenTpsModal={onOpenTpsModal}
+            onOpenDetail={onOpenTpsDetail}
+            onOpenReport={onOpenReport}
+          />
         </div>
       </div>
     </section>

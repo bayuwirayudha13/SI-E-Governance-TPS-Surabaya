@@ -7,6 +7,7 @@ from services.laporan_service import (
     create_laporan,
     get_all_laporan,
     get_laporan_by_id,
+    get_laporan_by_no_hp,
     get_laporan_by_tps,
     get_laporan_by_warga,
     update_status_laporan
@@ -28,6 +29,14 @@ def list_laporan(
     elif warga_id:
         return get_laporan_by_warga(db, warga_id)
     return get_all_laporan(db, skip, limit)
+
+@router.get("/track", response_model=List[LaporanResponse])
+def track_laporan(
+    no_hp: str = Query(..., min_length=3, description="Nomor HP pelapor"),
+    db: Session = Depends(get_db)
+):
+    """Lacak status laporan warga berdasarkan nomor HP pelapor (tanpa login)."""
+    return get_laporan_by_no_hp(db, no_hp)
 
 @router.get("/{laporan_id}", response_model=LaporanResponse)
 def get_laporan_detail(laporan_id: int, db: Session = Depends(get_db)):

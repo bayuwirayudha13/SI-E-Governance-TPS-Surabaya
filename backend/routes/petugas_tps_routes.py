@@ -82,6 +82,7 @@ def serialize_monitoring_report(report: TPSMonitoringReport) -> dict:
         "status_verifikasi": report.status_verifikasi,
         "alasan_penolakan": report.alasan_penolakan,
         "diverifikasi_oleh": report.diverifikasi_oleh,
+        "verifikator_nama": report.verifikator.nama_lengkap if report.verifikator else None,
         "waktu_verifikasi": report.waktu_verifikasi,
         "created_at": report.created_at,
         "updated_at": report.updated_at,
