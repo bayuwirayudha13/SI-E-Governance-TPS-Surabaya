@@ -44,6 +44,7 @@ Aplikasi e-governance untuk pemantauan dan pengelolaan **Tempat Penampungan Seme
 - Dashboard poin & reward, riwayat setoran sampah.
 - QR code rumah permanen untuk proses pengangkutan.
 - Live chat dengan admin/petugas.
+- Alamat rumah dengan saran nama jalan Surabaya, RT/RW, dan patokan agar petugas mudah menemukan lokasi.
 - Edit profil (foto profil disimpan di Supabase Storage).
 
 ### Petugas Pengangkut / Petugas Kelurahan
@@ -56,9 +57,12 @@ Aplikasi e-governance untuk pemantauan dan pengelolaan **Tempat Penampungan Seme
 - Monitoring kapasitas TPS yang ditugaskan (dengan validasi geofencing).
 - Upload foto kondisi TPS; laporan menunggu verifikasi admin.
 
-### Driver
+### Driver Pengangkut Sampah
 
-- Daftar TPS prioritas, peta rute pengangkutan, dan jadwal tugas.
+- Daftar **TPS prioritas** yang diurutkan dari keterisian terverifikasi tertinggi (Kritis → Waspada → Aman).
+- **Peta rute pengangkutan** dengan titik TPS, warna urgensi, estimasi jarak, dan tombol navigasi Google Maps.
+- **Jadwal tugas** pengangkutan sesuai kecamatan/TPS yang ditugaskan.
+- Akses **baca-saja** untuk kapasitas TPS; laporan monitoring tetap dikirim oleh Petugas TPS.
 
 ### Admin / Superadmin
 
@@ -76,8 +80,9 @@ Aplikasi e-governance untuk pemantauan dan pengelolaan **Tempat Penampungan Seme
 | `warga` | `WargaPanel.jsx` | Masyarakat terdaftar |
 | `petugas_pengangkut` | `PetugasPanel.jsx` | Petugas angkut sampah |
 | `petugas_kelurahan` | `PetugasPanel.jsx` | Petugas tingkat kelurahan |
-| `petugas_tps` | `PetugasTpsPanel.jsx` | Petugas monitoring TPS |
-| `driver` | Panel driver | Armada truk |
+| `petugas_tps` | `PetugasTpsPanel.jsx` | Petugas monitoring TPS per kelurahan |
+| `driver_pengangkut` | `PetugasTpsPanel.jsx` | Driver pengangkut, cakupan TPS selebar kecamatan + menu prioritas/rute/jadwal |
+| `driver` | `PetugasPanel.jsx` | Role driver lama (armada truk) |
 | `admin` | `AdminPanelNew.jsx` | Admin DLH |
 | `superadmin` | `SuperadminPanel.jsx` | Akses penuh |
 
@@ -220,11 +225,17 @@ OTP_EXPIRE_MINUTES=5
 SUPABASE_URL=
 SUPABASE_SECRET_KEY=
 
+# Saran alamat warga (Geoapify, opsional)
+# Daftar gratis: https://myprojects.geoapify.com (3.000 request/hari, tanpa kartu)
+GEOAPIFY_API_KEY=
+
 # Opsional
 CORS_ALLOW_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
 ```
 
 > Untuk database cloud (host bukan `localhost`), backend mewajibkan file `backend/ca.pem` sebagai sertifikat SSL.
+
+> **Saran alamat (opsional):** isi `GEOAPIFY_API_KEY` lalu restart backend. Tanpa key, form daftar tetap berjalan memakai saran nama jalan lokal (`frontend/src/data/alamatSurabaya.js`). Cek status dengan `GET /api/wilayah/alamat/suggest?q=tunjungan` — `meta.online_tersedia` bernilai `true` jika key aktif.
 
 ### `frontend/.env`
 
@@ -291,8 +302,18 @@ Jika backend tidak dapat dihubungi, frontend menyediakan **fallback akun demo** 
 | Superadmin | `superadmin@sipetasan.com` |
 | Admin | `admin@sipetasan.com` |
 | Petugas | `petugas@sipetasan.com` |
-| Driver | `driver@sipetasan.com` |
+| Driver (role lama) | `driver@sipetasan.com` |
 | Warga | `warga@sipetasan.com` |
+
+Akun **Driver Pengangkut Sampah** berbasis database (bukan fallback UI) dibuat dengan:
+
+```bash
+cd backend
+python add_driver_pengangkut_role.py   # sekali saja, untuk menambah enum role
+python seed_driver_pengangkut.py       # membuat akun + penugasan TPS + jadwal demo
+```
+
+Kredensial default: `driver.pengangkut@sipetasan.com` / `driverpengangkut123`.
 
 > Akun demo hanya untuk pengembangan. Untuk data nyata, buat akun melalui panel superadmin atau seeder database.
 
@@ -306,7 +327,7 @@ Semua endpoint (kecuali publik) memakai prefix `/api` dan header `Authorization:
 |---|---|
 | `/api/auth` | Login, register warga, OTP, refresh token, logout, reset password, `/me` |
 | `/api/tps` | CRUD TPS, `/public` (peta publik + status keterisian terverifikasi) |
-| `/api/wilayah` | Kecamatan & kelurahan |
+| `/api/wilayah` | Kecamatan, kelurahan, dan saran alamat (`/alamat/suggest`) |
 | `/api/laporan` | Laporan warga, `/track?no_hp=` (publik), update status |
 | `/api/jadwal` | Jadwal pengangkutan |
 | `/api/setoran` | Setoran sampah warga |
@@ -341,6 +362,39 @@ python migrate_laporan_pelapor.py
 ```
 
 Skrip tersebut menambahkan kolom `nama_pelapor` dan `no_hp_pelapor` pada tabel `laporan_warga` tanpa menghapus data lama (aman dijalankan berulang).
+
+### Migrasi data lokal ke MySQL Aiven
+
+Gunakan `migrate_to_aiven.ps1` di root project (butuh klien `mysql.exe`/`mysqldump.exe` dari Laragon/XAMPP):
+
+```powershell
+.\migrate_to_aiven.ps1 `
+  -AivenHost "mysql-xxxxxxxx-xxxx.aivencloud.com" `
+  -AivenPort 25060 `
+  -AivenUser "avnadmin" `
+  -AivenDatabase "sipk_tps_baru"
+```
+
+Yang dilakukan skrip:
+
+1. Mengetes koneksi ke Aiven (SSL, memakai `backend/ca.pem`) dan MySQL lokal.
+2. Backup database Aiven lama ke folder `backups/` sebelum ditimpa.
+3. Membuat database tujuan di Aiven bila belum ada.
+4. Dump database lokal (`sipk_tps_baru`), lalu import ke Aiven.
+5. Memastikan kolom `nama_pelapor` / `no_hp_pelapor` ada.
+6. Membandingkan jumlah baris tiap tabel lokal vs Aiven.
+7. Mencetak `DATABASE_URL` siap dipakai sebagai environment variable Railway.
+
+Opsi penting:
+
+| Opsi | Fungsi |
+| --- | --- |
+| `-SkipBackup` | Lewati backup database Aiven lama |
+| `-SkipSslVerify` | Jangan pakai SSL/CA (mis. uji ke MySQL lokal) |
+| `-CaPath "D:\cert\ca.pem"` | Lokasi CA Aiven jika bukan `backend/ca.pem` |
+| `-LocalDatabase`, `-LocalUser`, `-LocalPassword` | Override kredensial MySQL lokal |
+
+> **Perhatian:** dump `mysqldump` berisi `DROP TABLE IF EXISTS`, jadi tabel dengan nama sama di Aiven akan **diganti** dengan data lokal. Backup otomatis dibuat di `backups/` kecuali memakai `-SkipBackup`.
 
 ---
 
