@@ -1,4 +1,5 @@
 import React from 'react';
+import logoSipetasanImg from '../assets/images/logo_sipetasan.png';
 
 export default function Footer({ onOpenTpsModal, onOpenRewardModal }) {
   return (
@@ -8,11 +9,8 @@ export default function Footer({ onOpenTpsModal, onOpenRewardModal }) {
           {/* Column 1: Brand & DLH Surabaya */}
           <div className="footer-brand">
             <a href="#beranda" className="brand-logo" style={{ display: 'inline-flex' }}>
-              <div className="logo-icon">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                  <path d="M12 2a10 10 0 0 0-7.07 17.07A10 10 0 0 0 12 22a10 10 0 0 0 7.07-2.93A10 10 0 0 0 12 2z"/>
-                  <path d="M12 6v6l4 2"/>
-                </svg>
+              <div className="logo-icon logo-icon-img">
+                <img src={logoSipetasanImg} alt="Logo SI-Petasan" />
               </div>
               <span>SI-Petasan</span>
             </a>

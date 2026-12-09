@@ -61,6 +61,7 @@ frontend/.env
 # ===================== Logs & Temporary =====================
 *.log
 logs/
+backups/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*

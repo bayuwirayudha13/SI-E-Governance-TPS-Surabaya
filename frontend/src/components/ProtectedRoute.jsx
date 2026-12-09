@@ -280,6 +280,7 @@ export default function ProtectedRoute({
               onClick={() => {
                 if (user.role === 'admin' || user.role === 'superadmin') window.location.hash = '#admin';
                 else if (user.role === 'petugas' || user.role === 'driver' || user.role === 'petugas_pengangkut') window.location.hash = '#petugas';
+                else if (user.role === 'petugas_kelurahan' || user.role === 'petugas_tps' || user.role === 'driver_pengangkut') window.location.hash = '#petugas-tps';
                 else window.location.hash = '#warga';
               }}
               style={{

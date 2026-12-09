@@ -29,7 +29,10 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 from models.wilayah import Kecamatan, Kelurahan
-from services.petugas_tps_assignment_service import validate_petugas_tps_scope
+from services.petugas_tps_assignment_service import (
+    validate_driver_pengangkut_scope,
+    validate_petugas_tps_scope,
+)
 router = APIRouter(prefix="/admin", tags=["Admin Panel"])
 SECRET_KEY = os.getenv("SECRET_KEY", "your-secret-key-change-in-production")
 ALGORITHM = "HS256"
@@ -77,6 +80,7 @@ VALID_USER_ROLES = {
     "petugas_pengangkut",
     "petugas_kelurahan",
     "driver",
+    "driver_pengangkut",
     "superadmin",
     "petugas_tps",
 }
@@ -103,6 +107,11 @@ def validate_user_area_and_tps(db: Session, role: str, kecamatan: Optional[str],
         raise HTTPException(status_code=400, detail="Role pengguna tidak valid")
     if role == "petugas_tps" and not kecamatan:
         raise HTTPException(status_code=400, detail="Petugas TPS wajib memiliki kecamatan tugas")
+    if role == "driver_pengangkut" and not kecamatan:
+        raise HTTPException(
+            status_code=400,
+            detail="Petugas Driver Pengangkut Sampah wajib memiliki kecamatan tugas",
+        )
     if role == "petugas_kelurahan" and (not kecamatan or not kelurahan):
         raise HTTPException(status_code=400, detail="Petugas Kelurahan wajib memiliki kecamatan dan kelurahan tugas")
 
@@ -121,8 +130,16 @@ def validate_user_area_and_tps(db: Session, role: str, kecamatan: Optional[str],
             tps_ids = validate_petugas_tps_scope(db, kecamatan, kelurahan, tps_ids)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+    elif role == "driver_pengangkut":
+        try:
+            tps_ids = validate_driver_pengangkut_scope(db, kecamatan, tps_ids)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
     elif tps_ids:
-        raise HTTPException(status_code=400, detail="Penugasan TPS hanya dapat diberikan kepada Petugas TPS")
+        raise HTTPException(
+            status_code=400,
+            detail="Penugasan TPS hanya dapat diberikan kepada Petugas TPS atau Driver Pengangkut",
+        )
 
     return kecamatan, kelurahan, tps_ids
 
@@ -218,7 +235,7 @@ def update_user_account(
         .all()
     ]
     requested_ids = data.get("tps_ids", assigned_ids) or []
-    if role != "petugas_tps":
+    if role not in ("petugas_tps", "driver_pengangkut"):
         requested_ids = []
     kecamatan, kelurahan, requested_ids = validate_user_area_and_tps(
         db,
@@ -312,7 +329,11 @@ def update_user_wilayah(
         .all()
     ]
     kec, kel, tps_ids = validate_user_area_and_tps(
-        db, user.role, kec, kel, tps_ids if user.role == "petugas_tps" else []
+        db,
+        user.role,
+        kec,
+        kel,
+        tps_ids if user.role in ("petugas_tps", "driver_pengangkut") else [],
     )
     user.wilayah_kecamatan = kec
     user.wilayah_kelurahan = kel

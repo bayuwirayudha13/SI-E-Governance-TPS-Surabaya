@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import logoSipetasanImg from '../assets/images/logo_sipetasan.png';
 
 export default function AdminPanel({ onLogout }) {
   const [activeMenu, setActiveMenu] = useState('dashboard'); // 'dashboard' | 'pengguna' | 'petugas' | 'tps' | 'pengaturan'
@@ -117,7 +118,9 @@ export default function AdminPanel({ onLogout }) {
         {/* Top Header Logo */}
         <div className="admin-logo-badge">
           <div className="admin-logo-left">
-            <div className="admin-logo-icon" title="SI-PETASAN">A</div>
+            <div className="admin-logo-icon sipetasan-logo-box" title="SI-PETASAN">
+              <img src={logoSipetasanImg} alt="Logo SI-Petasan" />
+            </div>
             {!isSidebarCollapsed && (
               <div className="admin-brand-info">
                 <div className="admin-brand-name">SI-PETASAN</div>

@@ -5,6 +5,7 @@ import TpsMapSuperadmin from "./TpsMapSuperadmin";
 import TpsDetailModal from "./TpsDetailModal";
 import MonitoringVerificationPanel from "./MonitoringVerificationPanel";
 import { petugasTpsApi } from "../api/petugasTps";
+import logoSipetasanImg from "../assets/images/logo_sipetasan.png";
 import { 
   IconTruck, 
   IconTrendingUp, 
@@ -67,7 +68,18 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
     area: "",
     petugas: "",
     tipe: "Rutin",
+    kecamatan: "",
+    kelurahan: "",
   });
+
+  const [jadwalFilterKec, setJadwalFilterKec] = useState("");
+  const [jadwalFilterKel, setJadwalFilterKel] = useState("");
+  const [jadwalViewKec, setJadwalViewKec] = useState("");
+  const [jadwalViewKel, setJadwalViewKel] = useState("");
+  const [jadwalViewKelOptions, setJadwalViewKelOptions] = useState([]);
+  const [jadwalSearch, setJadwalSearch] = useState("");
+  const [kecamatanOptions, setKecamatanOptions] = useState([]);
+  const [modalKelOptions, setModalKelOptions] = useState([]);
 
   useEffect(() => {
     const token = sessionStorage.getItem("access_token");
@@ -169,10 +181,85 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
     if (activeMenu === "dashboard") {
       loadMonitoringStats();
     }
-    if (activeMenu === "pengambilan") {
-      loadRiwayat();
-    }
   }, [activeMenu]);
+
+  // Load kecamatan options for jadwal filter
+  useEffect(() => {
+    (async () => {
+      try {
+        const r = await fetch(`${API_BASE}/api/wilayah/kecamatan`);
+        if (r.ok) {
+          const d = await r.json();
+          if (Array.isArray(d) && d.length) {
+            setKecamatanOptions(d.map((x) => ({ id: x.id || x.nama, nama: x.nama || x })));
+          }
+        }
+      } catch {}
+    })();
+  }, []);
+
+  // Fetch kelurahan for jadwal view filter saat kecamatan berubah
+  useEffect(() => {
+    if (!jadwalViewKec) {
+      setJadwalViewKelOptions([]);
+      return;
+    }
+    let active = true;
+    (async () => {
+      try {
+        const r = await fetch(
+          `${API_BASE}/api/wilayah/kelurahan?kecamatan=${encodeURIComponent(jadwalViewKec)}`,
+        );
+        if (r.ok) {
+          const d = await r.json();
+          if (active) {
+            setJadwalViewKelOptions(
+              (d || []).map((x) => ({ id: x.id || x.nama, nama: x.nama || x })),
+            );
+          }
+        } else if (active) {
+          setJadwalViewKelOptions([]);
+        }
+      } catch {
+        if (active) setJadwalViewKelOptions([]);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [jadwalViewKec]);
+
+  // Fetch kelurahan options untuk modal tambah jadwal saat kecamatan berubah
+  useEffect(() => {
+    const kec = newJadwal.kecamatan;
+    if (!kec) {
+      setModalKelOptions([]);
+      return;
+    }
+    let active = true;
+    (async () => {
+      try {
+        const r = await fetch(
+          `${API_BASE}/api/wilayah/kelurahan?kecamatan=${encodeURIComponent(kec)}`,
+        );
+        if (r.ok) {
+          const d = await r.json();
+          if (active) {
+            setModalKelOptions(
+              (d || []).map((x) => ({ id: x.id || x.nama, nama: x.nama || x })),
+            );
+          }
+        } else if (active) {
+          setModalKelOptions([]);
+        }
+      } catch {
+        if (active) setModalKelOptions([]);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [newJadwal.kecamatan]);
 
   const loadLaporan = async () => {
     try {
@@ -268,27 +355,6 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
     }
   };
 
-  const [riwayat, setRiwayat] = useState([]);
-
-  const loadRiwayat = async () => {
-    try {
-      const response = await fetch(`${API_BASE}/api/admin/pengambilan`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (response.ok) {
-        const data = await response.json();
-        setRiwayat(data);
-      } else {
-        setRiwayat([]);
-      }
-    } catch (err) {
-      console.error("Load riwayat error:", err);
-      setRiwayat([]);
-      setError("Gagal memuat riwayat pengambilan. Silakan coba lagi.");
-      setTimeout(() => setError(""), 4000);
-    }
-  };
-
   const token = sessionStorage.getItem("access_token");
 
   const loadWargas = async () => {
@@ -312,7 +378,10 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
 
   const loadJadwals = async () => {
     try {
-      const response = await fetch(`${API_BASE}/api/jadwal/`);
+      const token = sessionStorage.getItem("access_token");
+      const response = await fetch(`${API_BASE}/api/jadwal/`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
       if (response.ok) {
         const data = await response.json();
         setJadwals(data);
@@ -326,6 +395,117 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
       setTimeout(() => setError(""), 4000);
     }
   };
+
+  // ===== Jadwal Pengambilan dikelompokkan per kecamatan & kelurahan =====
+  const JADWAL_DAY_ORDER = [
+    "Senin",
+    "Selasa",
+    "Rabu",
+    "Kamis",
+    "Jumat",
+    "Sabtu",
+    "Minggu",
+  ];
+  const todayName = JADWAL_DAY_ORDER[(new Date().getDay() + 6) % 7];
+
+  const jadwalSearchTerm = jadwalSearch.trim().toLowerCase();
+  const filteredJadwals = jadwals.filter((j) => {
+    const kec = (j.kecamatan || "").trim();
+    const kel = (j.kelurahan || "").trim();
+    if (jadwalViewKec && kec !== jadwalViewKec) return false;
+    if (jadwalViewKel && kel !== jadwalViewKel) return false;
+    if (!jadwalSearchTerm) return true;
+    return [j.hari, j.area, j.petugas, j.tipe, kec, kel]
+      .filter(Boolean)
+      .some((value) => String(value).toLowerCase().includes(jadwalSearchTerm));
+  });
+
+  const jadwalGroupMap = new Map();
+  filteredJadwals.forEach((j) => {
+    const kecamatan = (j.kecamatan || "").trim() || "Wilayah belum diatur";
+    const kelurahan = (j.kelurahan || "").trim() || "Kelurahan belum diatur";
+
+    if (!jadwalGroupMap.has(kecamatan)) {
+      jadwalGroupMap.set(kecamatan, {
+        kecamatan,
+        total: 0,
+        kelurahanMap: new Map(),
+      });
+    }
+    const kecGroup = jadwalGroupMap.get(kecamatan);
+    kecGroup.total += 1;
+
+    if (!kecGroup.kelurahanMap.has(kelurahan)) {
+      kecGroup.kelurahanMap.set(kelurahan, { kelurahan, items: [] });
+    }
+    kecGroup.kelurahanMap.get(kelurahan).items.push(j);
+  });
+
+  const sortJadwalItems = (items) =>
+    [...items].sort((a, b) => {
+      const dayDiff =
+        JADWAL_DAY_ORDER.indexOf(a.hari) - JADWAL_DAY_ORDER.indexOf(b.hari);
+      if (dayDiff !== 0) return dayDiff;
+      return String(a.waktu_mulai || "").localeCompare(
+        String(b.waktu_mulai || ""),
+      );
+    });
+
+  const jadwalGroups = Array.from(jadwalGroupMap.values())
+    .map((group) => {
+      const kelurahanList = Array.from(group.kelurahanMap.values())
+        .map((sub) => ({ ...sub, items: sortJadwalItems(sub.items) }))
+        .sort((a, b) => a.kelurahan.localeCompare(b.kelurahan));
+      return { ...group, kelurahanList };
+    })
+    .sort((a, b) => {
+      if (a.kecamatan === "Wilayah belum diatur") return 1;
+      if (b.kecamatan === "Wilayah belum diatur") return -1;
+      return a.kecamatan.localeCompare(b.kecamatan);
+    });
+
+  const jadwalKelurahanCount = jadwalGroups.reduce(
+    (total, group) => total + group.kelurahanList.length,
+    0,
+  );
+  const isJadwalFilterActive = Boolean(
+    jadwalSearchTerm || jadwalViewKec || jadwalViewKel,
+  );
+  const jadwalKecamatanNames = kecamatanOptions.length
+    ? kecamatanOptions.map((k) => k.nama)
+    : [
+        "Asemrowo",
+        "Benowo",
+        "Bubutan",
+        "Bulak",
+        "Dukuh Pakis",
+        "Gayungan",
+        "Genteng",
+        "Gubeng",
+        "Gunung Anyar",
+        "Jambangan",
+        "Karang Pilang",
+        "Kenjeran",
+        "Krembangan",
+        "Lakarsantri",
+        "Mulyorejo",
+        "Pabean Cantian",
+        "Pakal",
+        "Rungkut",
+        "Sambikerep",
+        "Sawahan",
+        "Semampir",
+        "Simokerto",
+        "Sukolilo",
+        "Sukomanunggal",
+        "Tambaksari",
+        "Tandes",
+        "Tegalsari",
+        "Tenggilis Mejoyo",
+        "Wiyung",
+        "Wonocolo",
+        "Wonokromo",
+      ];
 
   const handleAddJadwal = async (e) => {
     e.preventDefault();
@@ -346,6 +526,8 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
         area: "",
         petugas: "",
         tipe: "Rutin",
+        kecamatan: "",
+        kelurahan: "",
       });
       setShowAddJadwalModal(false);
       loadJadwals();
@@ -440,7 +622,9 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
               window.scrollTo({ top: 0, behavior: "smooth" });
             }}
           >
-            <div className="admin-mobile-logo-icon">A</div>
+            <div className="admin-mobile-logo-icon sipetasan-logo-box">
+              <img src={logoSipetasanImg} alt="Logo SI-Petasan" />
+            </div>
             <div className="admin-mobile-brand-title">
               <span>SI-Petasan</span>
               <span className="brand-badge-country">ADMIN</span>
@@ -520,20 +704,14 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
             }}
           >
             <div
+              className="sipetasan-logo-box"
               style={{
-                background: "#16a34a",
-                color: "#fff",
-                width: "30px",
-                height: "30px",
+                width: "32px",
+                height: "32px",
                 borderRadius: "8px",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontWeight: "bold",
-                fontSize: "0.85rem",
               }}
             >
-              A
+              <img src={logoSipetasanImg} alt="Logo SI-Petasan" />
             </div>
             <div style={{ display: "flex", flexDirection: "column" }}>
               <span
@@ -698,31 +876,6 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
 
             <button
               type="button"
-              className={`drawer-item ${activeMenu === "pengambilan" ? "active" : ""}`}
-              onClick={() => {
-                setActiveMenu("pengambilan");
-                setMobileDrawerOpen(false);
-              }}
-            >
-              <span className="drawer-icon">
-                <svg
-                  width="19"
-                  height="19"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                >
-                  <rect x="3" y="3" width="18" height="18" rx="2"></rect>
-                  <circle cx="9" cy="9" r="2"></circle>
-                  <path d="M21 15l-3.086-3.086a2 2 0 0 0-2.828 0L6 21"></path>
-                </svg>
-              </span>
-              <span className="drawer-label">Riwayat Pengambilan</span>
-            </button>
-
-            <button
-              type="button"
               className={`drawer-item ${activeMenu === "laporan" ? "active" : ""}`}
               onClick={() => {
                 setActiveMenu("laporan");
@@ -807,8 +960,8 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
       >
         <div className="admin-logo-badge">
           <div className="admin-logo-left">
-            <div className="admin-logo-icon" title="SI-PETASAN">
-              A
+            <div className="admin-logo-icon sipetasan-logo-box" title="SI-PETASAN">
+              <img src={logoSipetasanImg} alt="Logo SI-Petasan" />
             </div>
             {!isSidebarCollapsed && (
               <div className="admin-brand-info">
@@ -977,27 +1130,6 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
 
             <button
               type="button"
-              className={`admin-nav-item ${activeMenu === "pengambilan" ? "active" : ""}`}
-              onClick={() => setActiveMenu("pengambilan")}
-              title="Riwayat Pengambilan"
-            >
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-              >
-                <rect x="3" y="3" width="18" height="18" rx="2"></rect>
-                <circle cx="9" cy="9" r="2"></circle>
-                <path d="M21 15l-3.086-3.086a2 2 0 0 0-2.828 0L6 21"></path>
-              </svg>
-              {!isSidebarCollapsed && <span>Riwayat Pengambilan</span>}
-            </button>
-
-            <button
-              type="button"
               className={`admin-nav-item ${activeMenu === "laporan" ? "active" : ""}`}
               onClick={() => setActiveMenu("laporan")}
               title="Laporan Warga"
@@ -1072,7 +1204,6 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
               {activeMenu === "warga" && "Kelola Data Warga"}
               {activeMenu === "jadwal" && "Jadwal Pengambilan"}
               {activeMenu === "chat" && "Chat ke Warga"}
-              {activeMenu === "pengambilan" && "Riwayat Pengambilan"}
               {activeMenu === "laporan" && "Laporan Warga"}
             </h1>
             <div className="admin-page-date">{getCurrentDate()}</div>
@@ -2217,8 +2348,16 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
         {activeMenu === "jadwal" && (
           <div className="admin-content-view">
             <div className="admin-card full-table-card">
-              <div className="table-header-row">
-                <h3 className="admin-card-title">Jadwal Pengambilan Sampah</h3>
+              <div className="table-header-row jadwal-header-row">
+                <div>
+                  <h3 className="admin-card-title jadwal-card-title">
+                    Jadwal Pengambilan Sampah
+                  </h3>
+                  <p className="jadwal-subtitle">
+                    Jadwal disusun per kecamatan dan kelurahan agar rute
+                    pengambilan sampah lebih teratur.
+                  </p>
+                </div>
                 <button
                   type="button"
                   className="btn-add-primary"
@@ -2228,50 +2367,230 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
                 </button>
               </div>
 
-              <div className="admin-table-wrap">
-                <table className="admin-table">
-                  <thead>
-                    <tr>
-                      <th>HARI</th>
-                      <th>AREA</th>
-                      <th>WAKTU</th>
-                      <th>PETUGAS</th>
-                      <th>TIPE</th>
-                      <th>AKSI</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {jadwals.map((j) => (
-                      <tr key={j.id}>
-                        <td>
-                          <strong>{j.hari}</strong>
-                        </td>
-                        <td>{j.area}</td>
-                        <td style={{ fontFamily: "monospace" }}>
-                          {j.waktu_mulai}–{j.waktu_selesai}
-                        </td>
-                        <td>{j.petugas}</td>
-                        <td>
-                          <span
-                            className={`role-pill role-${j.tipe.toLowerCase()}`}
-                          >
-                            {j.tipe}
-                          </span>
-                        </td>
-                        <td>
-                          <button
-                            type="button"
-                            className="btn-table-delete"
-                            onClick={() => handleDeleteJadwal(j.id)}
-                          >
-                            &times; Hapus
-                          </button>
-                        </td>
-                      </tr>
+              <div className="jadwal-filter-bar">
+                <div className="jadwal-filter-field jadwal-filter-search">
+                  <label htmlFor="jadwal-search">Cari Jadwal</label>
+                  <input
+                    id="jadwal-search"
+                    type="search"
+                    placeholder="Cari hari, area, petugas..."
+                    value={jadwalSearch}
+                    onChange={(e) => setJadwalSearch(e.target.value)}
+                  />
+                </div>
+                <div className="jadwal-filter-field">
+                  <label htmlFor="jadwal-filter-kec">Kecamatan</label>
+                  <select
+                    id="jadwal-filter-kec"
+                    value={jadwalViewKec}
+                    onChange={(e) => {
+                      setJadwalViewKec(e.target.value);
+                      setJadwalViewKel("");
+                    }}
+                  >
+                    <option value="">Semua Kecamatan</option>
+                    {jadwalKecamatanNames.map((nama) => (
+                      <option key={nama} value={nama}>
+                        {nama}
+                      </option>
                     ))}
-                  </tbody>
-                </table>
+                  </select>
+                </div>
+                <div className="jadwal-filter-field">
+                  <label htmlFor="jadwal-filter-kel">Kelurahan</label>
+                  <select
+                    id="jadwal-filter-kel"
+                    value={jadwalViewKel}
+                    disabled={!jadwalViewKec}
+                    onChange={(e) => setJadwalViewKel(e.target.value)}
+                  >
+                    <option value="">
+                      {jadwalViewKec ? "Semua Kelurahan" : "Pilih kecamatan dulu"}
+                    </option>
+                    {jadwalViewKelOptions.map((k) => (
+                      <option key={k.id || k.nama} value={k.nama}>
+                        {k.nama}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {isJadwalFilterActive && (
+                  <button
+                    type="button"
+                    className="jadwal-filter-reset"
+                    onClick={() => {
+                      setJadwalSearch("");
+                      setJadwalViewKec("");
+                      setJadwalViewKel("");
+                    }}
+                  >
+                    Reset Filter
+                  </button>
+                )}
               </div>
+
+              <div className="jadwal-summary-row">
+                <span className="jadwal-summary-chip">
+                  <strong>{filteredJadwals.length}</strong> Jadwal
+                </span>
+                <span className="jadwal-summary-chip">
+                  <strong>{jadwalGroups.length}</strong> Kecamatan
+                </span>
+                <span className="jadwal-summary-chip">
+                  <strong>{jadwalKelurahanCount}</strong> Kelurahan
+                </span>
+              </div>
+
+              {jadwalGroups.length === 0 ? (
+                <div className="jadwal-empty-state">
+                  <div className="jadwal-empty-icon">
+                    <IconCalendar size={30} />
+                  </div>
+                  <h4>
+                    {jadwals.length === 0
+                      ? "Belum ada jadwal pengambilan sampah"
+                      : "Tidak ada jadwal yang cocok dengan filter"}
+                  </h4>
+                  <p>
+                    {jadwals.length === 0
+                      ? "Tambahkan jadwal pertama dan pilih kecamatan serta kelurahan yang dilayani."
+                      : "Coba ubah kecamatan, kelurahan, atau kata kunci pencarian."}
+                  </p>
+                  {isJadwalFilterActive ? (
+                    <button
+                      type="button"
+                      className="btn-add-primary"
+                      onClick={() => {
+                        setJadwalSearch("");
+                        setJadwalViewKec("");
+                        setJadwalViewKel("");
+                      }}
+                    >
+                      Reset Filter
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn-add-primary"
+                      onClick={() => setShowAddJadwalModal(true)}
+                    >
+                      + Tambah Jadwal
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="jadwal-group-list">
+                  {jadwalGroups.map((group) => (
+                    <section
+                      className="jadwal-kec-card"
+                      key={group.kecamatan}
+                    >
+                      <div className="jadwal-kec-header">
+                        <div className="jadwal-kec-title-wrap">
+                          <span className="jadwal-kec-icon">
+                            <IconMap size={18} />
+                          </span>
+                          <div>
+                            <h4 className="jadwal-kec-title">
+                              Kecamatan {group.kecamatan}
+                            </h4>
+                            <p className="jadwal-kec-meta">
+                              {group.kelurahanList.length} kelurahan &middot;{" "}
+                              {group.total} jadwal
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="jadwal-kel-list">
+                        {group.kelurahanList.map((sub) => (
+                          <div
+                            className="jadwal-kel-block"
+                            key={`${group.kecamatan}-${sub.kelurahan}`}
+                          >
+                            <div className="jadwal-kel-header">
+                              <div className="jadwal-kel-title">
+                                <IconBuilding size={15} />
+                                <span>Kelurahan {sub.kelurahan}</span>
+                                <span className="jadwal-kel-count">
+                                  {sub.items.length} jadwal
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="admin-table-wrap">
+                              <table className="admin-table jadwal-table">
+                                <thead>
+                                  <tr>
+                                    <th>HARI</th>
+                                    <th>AREA / ZONA</th>
+                                    <th>WAKTU</th>
+                                    <th>PETUGAS</th>
+                                    <th>TIPE</th>
+                                    <th>AKSI</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {sub.items.map((j) => (
+                                    <tr
+                                      key={j.id}
+                                      className={
+                                        j.hari === todayName ? "is-today" : ""
+                                      }
+                                    >
+                                      <td>
+                                        <div className="jadwal-day-cell">
+                                          <strong>{j.hari}</strong>
+                                          {j.hari === todayName && (
+                                            <span className="jadwal-today-badge">
+                                              Hari ini
+                                            </span>
+                                          )}
+                                        </div>
+                                      </td>
+                                      <td>{j.area || "—"}</td>
+                                      <td className="text-mono">
+                                        {j.waktu_mulai} - {j.waktu_selesai}
+                                      </td>
+                                      <td>{j.petugas || "—"}</td>
+                                      <td>
+                                        <span
+                                          className={`status-pill ${
+                                            j.tipe === "Libur"
+                                              ? "status-nonaktif"
+                                              : j.tipe === "Besar"
+                                                ? "status-menunggu"
+                                                : "status-aktif"
+                                          }`}
+                                        >
+                                          {j.tipe}
+                                        </span>
+                                      </td>
+                                      <td>
+                                        <div className="action-buttons-cell">
+                                          <button
+                                            type="button"
+                                            className="btn-table-delete"
+                                            onClick={() =>
+                                              handleDeleteJadwal(j.id)
+                                            }
+                                          >
+                                            &times; Hapus
+                                          </button>
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -2394,62 +2713,6 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
 
         {/* CHAT */}
         {activeMenu === "chat" && <AdminChat />}
-        {activeMenu === "pengambilan" && (
-          <div className="admin-content-view">
-            <div className="admin-card full-table-card">
-              <div className="table-header-row">
-                <h3 className="admin-card-title">Riwayat Pengambilan Sampah</h3>
-              </div>
-              <div className="admin-table-wrap">
-                <table className="admin-table">
-                  <thead>
-                    <tr>
-                      <th>WAKTU</th>
-                      <th>WARGA</th>
-                      <th>PETUGAS</th>
-                      <th>STATUS</th>
-                      <th>BUKTI</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {riwayat.map((r) => (
-                      <tr key={r.id}>
-                        <td className="text-muted">
-                          {r.waktu_pengambilan
-                            ? new Date(r.waktu_pengambilan).toLocaleString(
-                                "id-ID",
-                              )
-                            : "—"}
-                        </td>
-                        <td>{r.warga_nama}</td>
-                        <td>{r.petugas_nama}</td>
-                        <td>
-                          <span className="role-pill role-warga">
-                            {r.status}
-                          </span>
-                        </td>
-                        <td>
-                          {r.foto_sampah ? (
-                            <a
-                              href={`${API_BASE}${r.foto_sampah}`}
-                              target="_blank"
-                              rel="noreferrer"
-                              style={{ color: "#0284c7" }}
-                            >
-                              Lihat
-                            </a>
-                          ) : (
-                            "—"
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        )}
       </main>
 
       {/* MODAL: Detail TPS */}
@@ -2545,6 +2808,41 @@ export default function AdminPanel({ onLogout, currentUser: userFromProp }) {
                     setNewJadwal({ ...newJadwal, area: e.target.value })
                   }
                 />
+              </div>
+              <div style={{display:"flex",gap:"12px"}}>
+                <div className="form-group" style={{flex:1}}>
+                  <label className="form-label">Kecamatan</label>
+                  <select
+                    required
+                    className="settings-input"
+                    value={newJadwal.kecamatan}
+                    onChange={(e) =>
+                      setNewJadwal({ ...newJadwal, kecamatan: e.target.value, kelurahan: "" })
+                    }
+                  >
+                    <option value="">Pilih Kecamatan</option>
+                    {jadwalKecamatanNames.map((nama) => (
+                      <option key={nama} value={nama}>{nama}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="form-group" style={{flex:1}}>
+                  <label className="form-label">Kelurahan</label>
+                  <select
+                    className="settings-input"
+                    value={newJadwal.kelurahan}
+                    onChange={(e) =>
+                      setNewJadwal({ ...newJadwal, kelurahan: e.target.value })
+                    }
+                  >
+                    <option value="">Pilih Kelurahan (opsional)</option>
+                    {modalKelOptions.map((k) => (
+                      <option key={k.id || k.nama} value={k.nama}>
+                        {k.nama}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
               <div className="form-group">
                 <label className="form-label">Nama Petugas</label>

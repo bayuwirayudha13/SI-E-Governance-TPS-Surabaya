@@ -23,10 +23,12 @@ import { api, API_BASE_URL } from "../api/client";
 import danaLogoImg from "../assets/ewallet/dana.png";
 import ovoLogoImg from "../assets/ewallet/ovo_badge.png";
 import gopayLogoImg from "../assets/ewallet/gopay.png";
+import logoSipetasanImg from "../assets/images/logo_sipetasan.png";
 import shopeepayLogoImg from "../assets/ewallet/shopeepay.png";
 import KelurahanMap from "./KelurahanMap";
 import WargaChat from "./WargaChat";
 import LaporanWargaModal from "./LaporanWargaModal";
+import { gabungAlamat, pecahAlamat, MAKS_ALAMAT } from "../utils/alamat";
 
 
 console.log("API BASE URL:", API_BASE_URL);
@@ -754,6 +756,9 @@ export default function WargaPanel({ onLogout, wargaId, currentUser }) {
     nama: "",
     no_hp: "",
     alamat_rumah: "",
+    rt: "",
+    rw: "",
+    patokan: "",
     kecamatan: "",
     kelurahan: "",
   });
@@ -1149,10 +1154,16 @@ export default function WargaPanel({ onLogout, wargaId, currentUser }) {
       const res = await api.get("/api/warga/profile");
       if (res.data) {
         const d = res.data;
+        // Alamat tersimpan berbentuk "Jl. ... No. 12, RT 03/RW 05 (patokan)".
+        // Pisahkan lagi supaya RT/RW/patokan bisa diedit terpisah.
+        const alamatTerurai = pecahAlamat(d.alamat_rumah || "");
         setProfileForm({
           nama: d.nama || "",
           no_hp: d.no_hp || "",
-          alamat_rumah: d.alamat_rumah || "",
+          alamat_rumah: alamatTerurai.alamat,
+          rt: alamatTerurai.rt,
+          rw: alamatTerurai.rw,
+          patokan: alamatTerurai.patokan,
           kecamatan: d.kecamatan || "",
           kelurahan: d.kelurahan || "",
         });
@@ -1335,6 +1346,25 @@ export default function WargaPanel({ onLogout, wargaId, currentUser }) {
       return;
     }
 
+    const adaRt = Boolean(profileForm.rt);
+    const adaRw = Boolean(profileForm.rw);
+    if (adaRt !== adaRw) {
+      setProfileMsg({
+        type: "error",
+        text: "RT dan RW harus diisi bersamaan, atau kosongkan keduanya.",
+      });
+      return;
+    }
+
+    const alamatLengkap = gabungAlamat(profileForm);
+    if (alamatLengkap.length > MAKS_ALAMAT) {
+      setProfileMsg({
+        type: "error",
+        text: `Alamat terlalu panjang (${alamatLengkap.length}/${MAKS_ALAMAT} karakter). Ringkas patokan atau nama jalannya.`,
+      });
+      return;
+    }
+
     setIsSavingProfile(true);
     setProfileMsg(null);
 
@@ -1342,7 +1372,7 @@ export default function WargaPanel({ onLogout, wargaId, currentUser }) {
       const res = await api.put("/api/warga/profile", {
         nama: profileForm.nama.trim(),
         no_hp: profileForm.no_hp.trim() || null,
-        alamat_rumah: profileForm.alamat_rumah.trim() || null,
+        alamat_rumah: alamatLengkap || null,
         kecamatan: profileForm.kecamatan.trim() || null,
         kelurahan: profileForm.kelurahan.trim() || null,
       });
@@ -1469,6 +1499,7 @@ export default function WargaPanel({ onLogout, wargaId, currentUser }) {
         const formatted = data.map((j) => {
           const t = (j.tipe || "").toLowerCase();
           return {
+            id: j.id,
             day: j.hari,
             isToday: j.hari === todayName,
             area: j.area,
@@ -1480,6 +1511,8 @@ export default function WargaPanel({ onLogout, wargaId, currentUser }) {
               : t.includes("libur")
                 ? "Libur"
                 : "Rutin",
+            kecamatan: j.kecamatan,
+            kelurahan: j.kelurahan,
           };
         });
         setScheduleItems(formatted);
@@ -1542,6 +1575,8 @@ export default function WargaPanel({ onLogout, wargaId, currentUser }) {
     }
   };
 
+  const pratinjauAlamatProfil = gabungAlamat(profileForm);
+
   return (
     <div className="warga-container">
       {/* Mobile Sticky Top Header Bar (YouTube Style) */}
@@ -1576,7 +1611,9 @@ export default function WargaPanel({ onLogout, wargaId, currentUser }) {
               window.scrollTo({ top: 0, behavior: "smooth" });
             }}
           >
-            <div className="warga-mobile-logo-icon">SI</div>
+            <div className="warga-mobile-logo-icon sipetasan-logo-box">
+              <img src={logoSipetasanImg} alt="Logo SI-Petasan" />
+            </div>
             <div className="warga-mobile-brand-title">
               <span>SI-Petasan</span>
               <span className="brand-badge-country">SBY</span>
@@ -1646,20 +1683,14 @@ export default function WargaPanel({ onLogout, wargaId, currentUser }) {
             style={{ cursor: "pointer" }}
           >
             <div
-              className="logo-icon"
+              className="logo-icon sipetasan-logo-box"
               style={{
-                background: "#16a34a",
-                color: "#fff",
-                width: "30px",
-                height: "30px",
+                width: "32px",
+                height: "32px",
                 borderRadius: "8px",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontWeight: "bold",
               }}
             >
-              SI
+              <img src={logoSipetasanImg} alt="Logo SI-Petasan" />
             </div>
             <div className="brand-text-wrap">
               <span className="brand-title">SI-Petasan</span>
@@ -2076,8 +2107,8 @@ export default function WargaPanel({ onLogout, wargaId, currentUser }) {
         <div>
           <div className="warga-logo-badge">
             <div className="warga-logo-left">
-              <div className="warga-logo-icon" title="SI-PETASAN">
-                SI
+              <div className="warga-logo-icon sipetasan-logo-box" title="SI-PETASAN">
+                <img src={logoSipetasanImg} alt="Logo SI-Petasan" />
               </div>
               {!isSidebarCollapsed && (
                 <div className="warga-brand-info">
@@ -2600,9 +2631,17 @@ export default function WargaPanel({ onLogout, wargaId, currentUser }) {
               </span>
             </div>
             <div className="warga-panel-card">
-              <h3 className="warga-card-title" style={{ marginBottom: "18px" }}>
-                Jadwal Pengambilan Sampah — Kelurahan Sukamaju
+              <h3 className="warga-card-title" style={{ marginBottom: "6px" }}>
+                Jadwal Pengambilan Sampah
+                {displayKecamatanRaw || displayKelurahanRaw ? (
+                  <span style={{ fontWeight: 500, color: "#64748b", fontSize: "0.95rem" }}>
+                    {" "}— Kecamatan {displayKecamatanRaw || "—"}, Kelurahan {displayKelurahanRaw || "—"}
+                  </span>
+                ) : null}
               </h3>
+              <p style={{ fontSize: "0.85rem", color: "#64748b", marginBottom: "18px" }}>
+                Menampilkan jadwal resmi pengangkutan sampah yang berlaku di wilayah domisili Anda.
+              </p>
               <div className="warga-table-container">
                 <table className="warga-data-table">
                   <thead>
@@ -2611,40 +2650,52 @@ export default function WargaPanel({ onLogout, wargaId, currentUser }) {
                       <th>AREA / ZONA</th>
                       <th>WAKTU</th>
                       <th>PETUGAS</th>
+                      <th>KECAMATAN</th>
+                      <th>KELURAHAN</th>
                       <th>TIPE</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {scheduleItems.map((item, idx) => (
-                      <tr
-                        key={idx}
-                        className={item.isToday ? "row-highlight-today" : ""}
-                      >
-                        <td className="col-day">
-                          <strong>{item.day}</strong>
-                          {item.isToday && (
-                            <span className="warga-pill-today">HARI INI</span>
-                          )}
-                        </td>
-                        <td>{item.area}</td>
-                        <td
-                          style={{
-                            fontFamily: "monospace",
-                            fontSize: "0.85rem",
-                          }}
-                        >
-                          {item.time}
-                        </td>
-                        <td>{item.officer}</td>
-                        <td>
-                          <span
-                            className={`warga-tag ${item.type === "Besar" ? "blue" : item.type === "Libur" ? "gray" : "green"}`}
-                          >
-                            {item.type}
-                          </span>
+                    {scheduleItems.length === 0 ? (
+                      <tr>
+                        <td colSpan="7" style={{ textAlign: "center", padding: "30px", color: "#94a3b8" }}>
+                          Belum ada jadwal pengambilan sampah untuk wilayah kecamatan & kelurahan ini.
                         </td>
                       </tr>
-                    ))}
+                    ) : (
+                      scheduleItems.map((item, idx) => (
+                        <tr
+                          key={item.id || idx}
+                          className={item.isToday ? "row-highlight-today" : ""}
+                        >
+                          <td className="col-day">
+                            <strong>{item.day}</strong>
+                            {item.isToday && (
+                              <span className="warga-pill-today">HARI INI</span>
+                            )}
+                          </td>
+                          <td>{item.area || "—"}</td>
+                          <td
+                            style={{
+                              fontFamily: "monospace",
+                              fontSize: "0.85rem",
+                            }}
+                          >
+                            {item.time}
+                          </td>
+                          <td>{item.officer || "—"}</td>
+                          <td>{item.kecamatan || displayKecamatanRaw || "—"}</td>
+                          <td>{item.kelurahan || displayKelurahanRaw || "—"}</td>
+                          <td>
+                            <span
+                              className={`warga-tag ${item.type === "Besar" ? "blue" : item.type === "Libur" ? "gray" : "green"}`}
+                            >
+                              {item.type}
+                            </span>
+                          </td>
+                        </tr>
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -4050,10 +4101,70 @@ export default function WargaPanel({ onLogout, wargaId, currentUser }) {
                       onChange={(e) =>
                         setProfileForm({ ...profileForm, alamat_rumah: e.target.value })
                       }
-                      placeholder="Contoh: Jl. Melati No. 12 RT 01/RW 02"
+                      placeholder="Contoh: Jl. Melati No. 12"
                       maxLength={255}
                     />
                   </div>
+                  <div className="warga-form-row-2">
+                    <div className="warga-form-group">
+                      <label className="warga-form-label">RT (opsional)</label>
+                      <input
+                        type="text"
+                        className="warga-form-input"
+                        value={profileForm.rt}
+                        onChange={(e) =>
+                          setProfileForm({
+                            ...profileForm,
+                            rt: e.target.value.replace(/\D/g, ""),
+                          })
+                        }
+                        placeholder="contoh: 03"
+                        inputMode="numeric"
+                        maxLength={3}
+                      />
+                    </div>
+                    <div className="warga-form-group">
+                      <label className="warga-form-label">RW (opsional)</label>
+                      <input
+                        type="text"
+                        className="warga-form-input"
+                        value={profileForm.rw}
+                        onChange={(e) =>
+                          setProfileForm({
+                            ...profileForm,
+                            rw: e.target.value.replace(/\D/g, ""),
+                          })
+                        }
+                        placeholder="contoh: 05"
+                        inputMode="numeric"
+                        maxLength={3}
+                      />
+                    </div>
+                  </div>
+                  <div className="warga-form-group">
+                    <label className="warga-form-label">
+                      Patokan (opsional)
+                    </label>
+                    <input
+                      type="text"
+                      className="warga-form-input"
+                      value={profileForm.patokan}
+                      onChange={(e) =>
+                        setProfileForm({
+                          ...profileForm,
+                          patokan: e.target.value,
+                        })
+                      }
+                      placeholder="contoh: depan masjid, pagar hijau"
+                      maxLength={80}
+                    />
+                  </div>
+                  {profileForm.alamat_rumah.trim() && pratinjauAlamatProfil && (
+                    <div className="warga-alamat-pratinjau">
+                      <span>Alamat lengkap</span>
+                      <strong>{pratinjauAlamatProfil}</strong>
+                    </div>
+                  )}
                   <div className="warga-form-row-2">
                     <div className="warga-form-group">
                       <label className="warga-form-label">Kecamatan</label>
@@ -4425,38 +4536,6 @@ export default function WargaPanel({ onLogout, wargaId, currentUser }) {
                           <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><IconMegaphone size={15} /> Lapor Kendala</span>
                         </button>
                       </div>
-                    </div>
-
-                    {/* Card 2: Recommendation Info Banner */}
-                    <div
-                      className={`warga-recommendation-card ${selectedTps.statusColor}`}
-                    >
-                      <div className="warga-rec-icon-box">
-                        {selectedTps.statusColor === "green" && <IconCheck size={20} />}
-                        {selectedTps.statusColor === "yellow" && <IconAlert size={20} />}
-                        {selectedTps.statusColor === "red" && <IconX size={20} />}
-                        {selectedTps.statusColor === "gray" && <IconInfo size={20} />}
-                      </div>
-                      <h5 className="warga-rec-title">
-                        {selectedTps.statusColor === "green" &&
-                          "TPS ini aman untuk disetor!"}
-                        {selectedTps.statusColor === "yellow" &&
-                          "Kapasitas Mendekati Batas!"}
-                        {selectedTps.statusColor === "red" &&
-                          "TPS Sedang Overload!"}
-                        {selectedTps.statusColor === "gray" &&
-                          "Data kapasitas belum tersedia"}
-                      </h5>
-                      <p className="warga-rec-desc">
-                        {selectedTps.statusColor === "green" &&
-                          `Kapasitas penampungan di ${selectedTps.nama} masih dalam kondisi aman. Anda dapat menyetorkan sampah langsung hari ini.`}
-                        {selectedTps.statusColor === "yellow" &&
-                          `Kapasitas sudah mencapai ${selectedTps.capacity}%. Disarankan menyetorkan sampah sebelum jam sibuk pukul 12:00 WIB.`}
-                        {selectedTps.statusColor === "red" &&
-                          `Kapasitas TPS ini mencapai ${selectedTps.capacity}%. Pertimbangkan TPS lain di Kecamatan ${displayKecamatanRaw} yang memiliki kapasitas lebih rendah.`}
-                        {selectedTps.statusColor === "gray" &&
-                          "Belum ada laporan monitoring yang disetujui Admin atau Superadmin untuk TPS ini."}
-                      </p>
                     </div>
                   </>
                 ) : (

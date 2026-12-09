@@ -71,6 +71,36 @@ def validate_petugas_tps_scope(
         )
     return normalized_ids
 
+def validate_driver_pengangkut_scope(
+    db: Session,
+    kecamatan: str,
+    tps_ids: List[int],
+) -> List[int]:
+    """Validasi TPS untuk Driver Pengangkut.
+
+    Berbeda dengan Petugas TPS, Driver Pengangkut boleh mengambil TPS di
+    kelurahan mana pun selama masih dalam kecamatan tugas yang sama.
+    """
+    normalized_ids = list(dict.fromkeys(tps_ids))
+    if not normalized_ids:
+        raise ValueError(
+            "Petugas Driver Pengangkut Sampah harus memiliki minimal satu TPS tanggung jawab"
+        )
+
+    query = db.query(TPS.id).filter(
+        TPS.id.in_(normalized_ids),
+        TPS.status == "Aktif",
+        func.lower(func.trim(TPS.kecamatan)) == (kecamatan or "").strip().lower(),
+    )
+    valid_ids = {row[0] for row in query.all()}
+
+    if valid_ids != set(normalized_ids):
+        raise ValueError(
+            "TPS harus aktif dan berada di kecamatan tugas Driver Pengangkut"
+        )
+    return normalized_ids
+
+
 def create_petugas_tps_assignment(db: Session, assignment_data: PetugasTPSAssignmentCreate) -> PetugasTPSAssignment:
     """Create new petugas_tps_assignment"""
     db_assignment = PetugasTPSAssignment(**assignment_data.model_dump())

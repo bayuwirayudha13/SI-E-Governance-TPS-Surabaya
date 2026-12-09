@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { IconMapPin, IconLeaf, IconZap, IconNewspaper, IconRecycle, IconGift } from './common/AppIcons';
+import logoSipetasanImg from '../assets/images/logo_sipetasan.png';
 
 const NAV_ITEMS = [
   { id: 'beranda', label: 'Beranda' },
@@ -118,11 +119,8 @@ export default function Navbar({
               id="brand-logo"
               onClick={(e) => handleNavClick(e, 'beranda')}
             >
-              <div className="logo-icon">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M12 2a10 10 0 0 0-7.07 17.07A10 10 0 0 0 12 22a10 10 0 0 0 7.07-2.93A10 10 0 0 0 12 2z"/>
-                  <path d="M12 6v6l4 2"/>
-                </svg>
+              <div className="logo-icon logo-icon-img">
+                <img src={logoSipetasanImg} alt="Logo SI-Petasan" />
               </div>
               <div className="brand-text-wrap">
                 <span className="brand-title">SI-Petasan</span>
@@ -159,7 +157,7 @@ export default function Navbar({
                 onClick={() => {
                   if (currentUser.role === 'admin' || currentUser.role === 'superadmin') window.location.hash = '#admin';
                   else if (currentUser.role === 'driver' || currentUser.role === 'petugas' || currentUser.role === 'petugas_pengangkut') window.location.hash = '#petugas';
-                  else if (currentUser.role === 'petugas_kelurahan') window.location.hash = '#petugas-tps';
+                  else if (currentUser.role === 'petugas_kelurahan' || currentUser.role === 'petugas_tps' || currentUser.role === 'driver_pengangkut') window.location.hash = '#petugas-tps';
                   else window.location.hash = '#warga';
                 }}
                 title={currentUser.nama_lengkap || currentUser.nama || 'Profil Akun'}
@@ -174,6 +172,10 @@ export default function Navbar({
                     ? 'Petugas Driver / Pengangkut'
                     : currentUser.role === 'petugas_kelurahan'
                     ? 'Petugas Kelurahan'
+                    : currentUser.role === 'petugas_tps'
+                    ? 'Petugas TPS'
+                    : currentUser.role === 'driver_pengangkut'
+                    ? 'Driver Pengangkut Sampah'
                     : 'Portal Warga'}
                 </span>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" className="user-desktop-arrow">
@@ -245,11 +247,8 @@ export default function Navbar({
             className="brand-logo drawer-brand-logo"
             onClick={(e) => handleNavClick(e, 'beranda')}
           >
-            <div className="logo-icon">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M12 2a10 10 0 0 0-7.07 17.07A10 10 0 0 0 12 22a10 10 0 0 0 7.07-2.93A10 10 0 0 0 12 2z"/>
-                <path d="M12 6v6l4 2"/>
-              </svg>
+            <div className="logo-icon logo-icon-img">
+              <img src={logoSipetasanImg} alt="Logo SI-Petasan" />
             </div>
             <div className="brand-text-wrap">
               <span className="brand-title">SI-Petasan</span>

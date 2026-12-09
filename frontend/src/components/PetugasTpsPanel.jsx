@@ -4,10 +4,12 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { petugasTpsApi } from '../api/petugasTps';
 import { api, API_BASE_URL } from '../api/client';
+import DriverTpsRouteMap from './DriverTpsRouteMap';
 import pandawaraImg from '../assets/images/berita_pandawara.jpg';
 import kaliTebuImg from '../assets/images/berita_kali_tebu.jpg';
 import bankSampahImg from '../assets/images/bank_sampah.jpg';
 import pilahAsnImg from '../assets/images/berita_pilah_asn.jpg';
+import logoSipetasanImg from '../assets/images/logo_sipetasan.png';
 
 const SURABAYA_CENTER = [-7.2575, 112.7521];
 const getLocalDateTimeInput = () => {
@@ -22,6 +24,25 @@ const getApiErrorMessage = (error) => {
   if (typeof detail === 'string') return detail;
   if (Array.isArray(detail)) return detail.map((item) => item.msg).join(', ');
   return error?.message || 'Terjadi kesalahan saat menghubungi server.';
+};
+
+const getTpsCapacityInfo = (tps) => {
+  const percentage = Number(tps?.persentase_kapasitas);
+  if (!Number.isFinite(percentage)) {
+    return {
+      percentage: null,
+      label: 'Belum Ada Data',
+      className: '',
+      style: { background: '#f1f5f9', color: '#64748b' },
+    };
+  }
+  if (percentage >= 80) {
+    return { percentage, label: `Kritis ${percentage.toFixed(1)}%`, className: 'overload' };
+  }
+  if (percentage >= 60) {
+    return { percentage, label: `Waspada ${percentage.toFixed(1)}%`, className: 'hampir-penuh' };
+  }
+  return { percentage, label: `Aman ${percentage.toFixed(1)}%`, className: 'aman' };
 };
 
 function CircularProgressGauge({ percentage, size = 68, strokeWidth = 7, color }) {
@@ -85,6 +106,7 @@ export default function PetugasTpsPanel({ onLogout, currentUser }) {
     last_monitoring: null
   });
   const [monitoringReports, setMonitoringReports] = useState([]);
+  const [jadwalList, setJadwalList] = useState([]);
   const [profileUser, setProfileUser] = useState(currentUser || null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -102,11 +124,109 @@ export default function PetugasTpsPanel({ onLogout, currentUser }) {
   const [selectedTpsForReport, setSelectedTpsForReport] = useState(null);
 
   const officerName = profileUser?.nama_lengkap || profileUser?.nama || 'Petugas TPS';
-  const officerRole = 'Petugas TPS';
+  const isDriverPengangkut =
+    profileUser?.role === 'driver_pengangkut' ||
+    currentUser?.role === 'driver_pengangkut';
+  const officerRole = isDriverPengangkut
+    ? 'Petugas Driver Pengangkut Sampah'
+    : 'Petugas TPS';
+  const panelSubtitle = isDriverPengangkut ? 'DRIVER PENGANGKUT' : 'PETUGAS TPS';
+  const dashboardTitle = isDriverPengangkut
+    ? 'Dasbor Utama Driver Pengangkut Sampah'
+    : 'Dasbor Utama Petugas TPS';
   const kelurahanName = [
     profileUser?.wilayah_kelurahan || profileUser?.kelurahan,
     profileUser?.wilayah_kecamatan,
   ].filter(Boolean).join(', ') || 'Wilayah Tugas';
+
+  const assignedTpsIdSet = new Set(assignedTpsList.map((tps) => String(tps.id)));
+  const driverJadwal = jadwalList.filter((jadwal) => {
+    const sameKecamatan =
+      (jadwal.kecamatan || '').trim().toLowerCase() ===
+      (profileUser?.wilayah_kecamatan || '').trim().toLowerCase();
+    const isAssignedTps =
+      jadwal.tps_id != null && assignedTpsIdSet.has(String(jadwal.tps_id));
+    return sameKecamatan || isAssignedTps;
+  });
+
+  const driverCapacityStats = assignedTpsList.reduce(
+    (acc, tps) => {
+      const percentage = Number(tps.persentase_kapasitas);
+      if (!Number.isFinite(percentage)) acc.belum += 1;
+      else if (percentage >= 80) acc.kritis += 1;
+      else if (percentage >= 60) acc.waspada += 1;
+      else acc.aman += 1;
+      return acc;
+    },
+    { kritis: 0, waspada: 0, aman: 0, belum: 0 },
+  );
+
+  const monitoringStatCards = [
+    {
+      label: 'TPS Ditugaskan',
+      value: dashboardStats.total_tps || assignedTpsList.length,
+      subtext: 'Total TPS Tanggung Jawab',
+    },
+    {
+      label: 'Total Monitoring',
+      value: dashboardStats.total_monitoring || 0,
+      subtext: 'Laporan Terkirim',
+    },
+    {
+      label: 'Menunggu Verifikasi',
+      value: dashboardStats.pending_reports || 0,
+      color: '#d97706',
+      subtext: 'Belum disetujui admin',
+    },
+    {
+      label: 'Disetujui',
+      value: dashboardStats.approved_reports || 0,
+      color: '#16a34a',
+      subtext: 'Laporan valid',
+    },
+    {
+      label: 'Ditolak',
+      value: dashboardStats.rejected_reports || 0,
+      color: '#dc2626',
+      subtext: 'Perlu diperiksa kembali',
+    },
+  ];
+
+  const driverStatCards = [
+    {
+      label: 'TPS Ditugaskan',
+      value: assignedTpsList.length,
+      subtext: 'Wilayah kecamatan Anda',
+    },
+    {
+      label: 'TPS Kritis',
+      value: driverCapacityStats.kritis,
+      color: '#dc2626',
+      subtext: 'Keterisian ≥ 80%',
+    },
+    {
+      label: 'TPS Waspada',
+      value: driverCapacityStats.waspada,
+      color: '#d97706',
+      subtext: 'Keterisian 60–79%',
+    },
+    {
+      label: 'TPS Aman',
+      value: driverCapacityStats.aman,
+      color: '#16a34a',
+      subtext: 'Keterisian < 60%',
+    },
+    {
+      label: 'Belum Ada Data',
+      value: driverCapacityStats.belum,
+      color: '#64748b',
+      subtext: 'Belum ada monitoring terverifikasi',
+    },
+  ];
+
+  const dashboardStatCards = isDriverPengangkut
+    ? driverStatCards
+    : monitoringStatCards;
 
   const [mapFilter, setMapFilter] = useState('Semua');
   const dashMapRef = useRef(null);
@@ -126,8 +246,12 @@ export default function PetugasTpsPanel({ onLogout, currentUser }) {
     const results = await Promise.allSettled([
       petugasTpsApi.getMyTps(),
       petugasTpsApi.getDashboardStats(),
-      petugasTpsApi.getMyMonitoringReports(),
-      api.get('/api/auth/me')
+      // Driver Pengangkut hanya membaca data; riwayat laporan milik Petugas TPS.
+      isDriverPengangkut
+        ? Promise.resolve([])
+        : petugasTpsApi.getMyMonitoringReports(),
+      api.get('/api/auth/me'),
+      isDriverPengangkut ? api.get('/api/jadwal/') : Promise.resolve({ data: [] }),
     ]);
     const errors = [];
 
@@ -151,10 +275,19 @@ export default function PetugasTpsPanel({ onLogout, currentUser }) {
     } else {
       errors.push(`Riwayat monitoring: ${results[2].status === 'rejected' ? getApiErrorMessage(results[2].reason) : 'Format respons tidak valid.'}`);
     }
-    if (results[3].status === 'fulfilled' && results[3].value?.data?.role === 'petugas_tps') {
+    if (
+      results[3].status === 'fulfilled' &&
+      ['petugas_tps', 'driver_pengangkut'].includes(results[3].value?.data?.role)
+    ) {
       setProfileUser(results[3].value.data);
     } else {
-      errors.push(`Profil: ${results[3].status === 'rejected' ? getApiErrorMessage(results[3].reason) : 'Profil bukan Petugas TPS atau format tidak valid.'}`);
+      errors.push(`Profil: ${results[3].status === 'rejected' ? getApiErrorMessage(results[3].reason) : 'Profil bukan Petugas TPS / Driver Pengangkut atau format tidak valid.'}`);
+    }
+
+    if (results[4].status === 'fulfilled' && Array.isArray(results[4].value?.data)) {
+      setJadwalList(results[4].value.data);
+    } else if (isDriverPengangkut) {
+      errors.push(`Jadwal: ${results[4].status === 'rejected' ? getApiErrorMessage(results[4].reason) : 'Format respons tidak valid.'}`);
     }
 
     if (errors.length > 0) {
@@ -177,11 +310,16 @@ export default function PetugasTpsPanel({ onLogout, currentUser }) {
 
   useEffect(() => {
     const hash = window.location.hash.toLowerCase();
-    if (hash.includes('peta')) setActiveMenu('peta');
+    if (isDriverPengangkut && hash.includes('riwayat')) {
+      setActiveMenu('dasbor');
+      return;
+    }
+    if (hash.includes('prioritas') || hash.includes('rute')) setActiveMenu('prioritas');
+    else if (hash.includes('peta')) setActiveMenu('peta');
     else if (hash.includes('kapasitas')) setActiveMenu('kapasitas');
     else if (hash.includes('jadwal')) setActiveMenu('jadwal');
     else if (hash.includes('validasi')) setActiveMenu('validasi');
-  }, []);
+  }, [isDriverPengangkut]);
 
   // Submit monitoring report
   const handleMonitoringSubmit = async (e) => {
@@ -316,10 +454,12 @@ export default function PetugasTpsPanel({ onLogout, currentUser }) {
       <aside className={`tps-sidebar ${mobileMenuOpen ? 'open' : ''}`}>
         <div>
           <div className="tps-sidebar-brand">
-            <div className="tps-brand-badge">SI</div>
+            <div className="tps-brand-badge sipetasan-logo-box">
+              <img src={logoSipetasanImg} alt="Logo SI-Petasan" />
+            </div>
             <div className="tps-brand-texts">
               <span className="tps-brand-title">SI-PETASAN</span>
-              <span className="tps-brand-subtitle">PETUGAS TPS</span>
+              <span className="tps-brand-subtitle">{panelSubtitle}</span>
             </div>
           </div>
 
@@ -332,6 +472,15 @@ export default function PetugasTpsPanel({ onLogout, currentUser }) {
             >
               <span>Dasbor Utama</span>
             </button>
+            {isDriverPengangkut && (
+              <button
+                type="button"
+                className={`tps-nav-item ${activeMenu === 'prioritas' ? 'active' : ''}`}
+                onClick={() => handleNavClick('prioritas')}
+              >
+                <span>Prioritas &amp; Rute</span>
+              </button>
+            )}
             <button
               type="button"
               className={`tps-nav-item ${activeMenu === 'peta' ? 'active' : ''}`}
@@ -344,15 +493,26 @@ export default function PetugasTpsPanel({ onLogout, currentUser }) {
               className={`tps-nav-item ${activeMenu === 'kapasitas' ? 'active' : ''}`}
               onClick={() => handleNavClick('kapasitas')}
             >
-              <span>Monitoring Kapasitas</span>
+              <span>{isDriverPengangkut ? 'Kapasitas TPS' : 'Monitoring Kapasitas'}</span>
             </button>
-            <button
-              type="button"
-              className={`tps-nav-item ${activeMenu === 'riwayat' ? 'active' : ''}`}
-              onClick={() => handleNavClick('riwayat')}
-            >
-              <span>Riwayat Monitoring</span>
-            </button>
+            {!isDriverPengangkut && (
+              <button
+                type="button"
+                className={`tps-nav-item ${activeMenu === 'riwayat' ? 'active' : ''}`}
+                onClick={() => handleNavClick('riwayat')}
+              >
+                <span>Riwayat Monitoring</span>
+              </button>
+            )}
+            {isDriverPengangkut && (
+              <button
+                type="button"
+                className={`tps-nav-item ${activeMenu === 'jadwal' ? 'active' : ''}`}
+                onClick={() => handleNavClick('jadwal')}
+              >
+                <span>Jadwal Tugas</span>
+              </button>
+            )}
           </nav>
         </div>
 
@@ -394,14 +554,16 @@ export default function PetugasTpsPanel({ onLogout, currentUser }) {
                 ☰
               </button>
               <h1 className="tps-topbar-title">
-                {activeMenu === 'dasbor' && 'Dasbor Utama Petugas TPS'}
+                {activeMenu === 'dasbor' && dashboardTitle}
+                {activeMenu === 'prioritas' && 'Prioritas & Rute Pengangkutan'}
                 {activeMenu === 'peta' && 'Peta GIS TPS Ditugaskan'}
-                {activeMenu === 'kapasitas' && 'Monitoring Kapasitas TPS'}
+                {activeMenu === 'kapasitas' && (isDriverPengangkut ? 'Kapasitas TPS Ditugaskan' : 'Monitoring Kapasitas TPS')}
                 {activeMenu === 'riwayat' && 'Riwayat Monitoring'}
+                {activeMenu === 'jadwal' && 'Jadwal Tugas Pengangkutan'}
               </h1>
             </div>
             <span className="tps-topbar-subtitle">
-              SI-PETASAN · Petugas TPS · {kelurahanName}
+              SI-PETASAN · {officerRole} · {kelurahanName}
             </span>
           </div>
         </header>
@@ -439,41 +601,86 @@ export default function PetugasTpsPanel({ onLogout, currentUser }) {
           <p className="tps-content-body" role="status">Memuat data dari server...</p>
         )}
 
+        {isDriverPengangkut && (
+          <div className="tps-content-body" style={{ paddingBottom: 0 }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                padding: '10px 14px',
+                borderRadius: 10,
+                background: '#eff6ff',
+                border: '1px solid #bfdbfe',
+                color: '#1e40af',
+                fontSize: '0.82rem',
+                fontWeight: 600,
+              }}
+            >
+              <span
+                style={{
+                  background: '#2563eb',
+                  color: '#ffffff',
+                  borderRadius: 999,
+                  padding: '2px 8px',
+                  fontSize: '0.68rem',
+                  letterSpacing: '0.04em',
+                }}
+              >
+                BACA-SAJA
+              </span>
+              Driver Pengangkut dapat melihat prioritas, rute, jadwal, dan kapasitas TPS.
+              Pengiriman laporan monitoring tetap dilakukan oleh Petugas TPS.
+            </div>
+          </div>
+        )}
+
         {/* TAB 1: DASBOR UTAMA */}
         {activeMenu === 'dasbor' && (
           <div className="tps-content-body">
             <div className="tps-stats-grid">
-              <div className="tps-stat-card">
-                <span className="tps-stat-label">TPS Ditugaskan</span>
-                <span className="tps-stat-value">{dashboardStats.total_tps || assignedTpsList.length}</span>
-                <span className="tps-stat-subtext">Total TPS Tanggung Jawab</span>
-              </div>
-              <div className="tps-stat-card">
-                <span className="tps-stat-label">Total Monitoring</span>
-                <span className="tps-stat-value">{dashboardStats.total_monitoring || 0}</span>
-                <span className="tps-stat-subtext">Laporan Terkirim</span>
-              </div>
-              <div className="tps-stat-card">
-                <span className="tps-stat-label">Menunggu Verifikasi</span>
-                <span className="tps-stat-value" style={{ color: '#d97706' }}>{dashboardStats.pending_reports || 0}</span>
-                <span className="tps-stat-subtext">Belum disetujui admin</span>
-              </div>
-              <div className="tps-stat-card">
-                <span className="tps-stat-label">Disetujui</span>
-                <span className="tps-stat-value" style={{ color: '#16a34a' }}>{dashboardStats.approved_reports || 0}</span>
-                <span className="tps-stat-subtext">Laporan valid</span>
-              </div>
-              <div className="tps-stat-card">
-                <span className="tps-stat-label">Ditolak</span>
-                <span className="tps-stat-value" style={{ color: '#dc2626' }}>{dashboardStats.rejected_reports || 0}</span>
-                <span className="tps-stat-subtext">Perlu diperiksa kembali</span>
-              </div>
+              {dashboardStatCards.map((card) => (
+                <div className="tps-stat-card" key={card.label}>
+                  <span className="tps-stat-label">{card.label}</span>
+                  <span className="tps-stat-value" style={card.color ? { color: card.color } : undefined}>
+                    {card.value}
+                  </span>
+                  <span className="tps-stat-subtext">{card.subtext}</span>
+                </div>
+              ))}
             </div>
-            <p style={{ margin: '12px 0 0', color: '#64748b', fontSize: '0.82rem' }}>
-              Monitoring terakhir: {dashboardStats.last_monitoring
-                ? new Date(dashboardStats.last_monitoring).toLocaleString('id-ID')
-                : 'Belum ada laporan'}
-            </p>
+            {isDriverPengangkut ? (
+              <p style={{ margin: '12px 0 0', color: '#64748b', fontSize: '0.82rem' }}>
+                Data keterisian berasal dari laporan Petugas TPS yang telah diverifikasi admin.
+              </p>
+            ) : (
+              <p style={{ margin: '12px 0 0', color: '#64748b', fontSize: '0.82rem' }}>
+                Monitoring terakhir: {dashboardStats.last_monitoring
+                  ? new Date(dashboardStats.last_monitoring).toLocaleString('id-ID')
+                  : 'Belum ada laporan'}
+              </p>
+            )}
+
+            {isDriverPengangkut && driverCapacityStats.kritis > 0 && (
+              <div className="tps-alert-banner" style={{ marginTop: 16 }} role="alert">
+                <div className="tps-alert-left">
+                  <span className="tps-alert-icon" aria-hidden="true">!</span>
+                  <p className="tps-alert-text">
+                    <strong className="tps-alert-strong">
+                      {driverCapacityStats.kritis} TPS berstatus kritis
+                    </strong>{' '}
+                    (keterisian ≥ 80%). Segera susun urutan pengangkutan.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="tps-alert-link"
+                  onClick={() => handleNavClick('prioritas')}
+                >
+                  Lihat Rute Prioritas →
+                </button>
+              </div>
+            )}
 
             <div className="tps-dash-split-grid" style={{ marginTop: 24 }}>
               <div className="tps-card">
@@ -486,22 +693,32 @@ export default function PetugasTpsPanel({ onLogout, currentUser }) {
                       {isLoading ? 'Memuat daftar TPS...' : 'Belum ada TPS yang ditugaskan kepada Anda.'}
                     </p>
                   ) : (
-                    assignedTpsList.map((tps) => (
-                      <div key={tps.id} className="tps-capacity-item-card" style={{ padding: 16 }}>
-                        <div className="tps-capacity-item-top">
-                          <div>
-                            <span className="tps-id-code">ID: {tps.id}</span>
-                            <h4 className="tps-item-name">{tps.nama}</h4>
-                            <p style={{ fontSize: '0.8rem', color: '#64748b', margin: '4px 0 0 0' }}>{tps.lokasi || tps.kecamatan}</p>
+                    assignedTpsList.map((tps, index) => {
+                      const capacity = getTpsCapacityInfo(tps);
+                      return (
+                        <div key={tps.id} className="tps-capacity-item-card" style={{ padding: 16 }}>
+                          <div className="tps-capacity-item-top">
+                            <div>
+                              <span className="tps-id-code">
+                                Prioritas #{index + 1} · ID: {tps.id}
+                              </span>
+                              <h4 className="tps-item-name">{tps.nama}</h4>
+                              <p style={{ fontSize: '0.8rem', color: '#64748b', margin: '4px 0 0 0' }}>{tps.lokasi || tps.kecamatan}</p>
+                            </div>
+                            <span className={`tps-status-badge ${capacity.className}`} style={capacity.style}>
+                              {capacity.label}
+                            </span>
                           </div>
-                          <span className="tps-status-badge aman">{tps.status || 'Aktif'}</span>
+                          <div style={{ marginTop: 12, display: 'flex', gap: 12, fontSize: '0.85rem', flexWrap: 'wrap' }}>
+                            <div>Daya Tampung: <strong>{tps.daya_tampung_m3 ?? '—'} m³</strong></div>
+                            <div>Container: <strong>{tps.jumlah_container || '—'}</strong></div>
+                            {capacity.percentage !== null && (
+                              <div>Terisi: <strong>{capacity.percentage.toFixed(2)}%</strong></div>
+                            )}
+                          </div>
                         </div>
-                        <div style={{ marginTop: 12, display: 'flex', gap: 12, fontSize: '0.85rem' }}>
-                          <div>Daya Tampung: <strong>{tps.daya_tampung_m3 ?? '—'} m³</strong></div>
-                          <div>Container: <strong>{tps.jumlah_container || '—'}</strong></div>
-                        </div>
-                      </div>
-                    ))
+                      );
+                    })
                   )}
                 </div>
               </div>
@@ -515,6 +732,17 @@ export default function PetugasTpsPanel({ onLogout, currentUser }) {
                 </div>
               </div>
             </div>
+          </div>
+        )}
+
+        {activeMenu === 'prioritas' && isDriverPengangkut && (
+          <div className="tps-content-body">
+            <DriverTpsRouteMap
+              tpsList={assignedTpsList}
+              officerName={officerName}
+              wilayahKecamatan={profileUser?.wilayah_kecamatan || ''}
+              height="460px"
+            />
           </div>
         )}
 
@@ -539,31 +767,215 @@ export default function PetugasTpsPanel({ onLogout, currentUser }) {
                   <p style={{ padding: 20, textAlign: 'center', color: '#64748b' }}>
                     {isLoading ? 'Memuat daftar TPS...' : 'Belum ada TPS yang ditugaskan kepada Anda.'}
                   </p>
-                ) : assignedTpsList.map((tps) => (
-                  <div key={tps.id} className="tps-capacity-item-card">
-                    <div className="tps-capacity-item-top">
-                      <div>
-                        <span className="tps-id-code">ID: {tps.id}</span>
-                        <h4 className="tps-item-name">{tps.nama}</h4>
-                        <p style={{ fontSize: '0.8rem', color: '#64748b', margin: '4px 0 0' }}>
-                          {tps.lokasi || tps.kecamatan || 'Lokasi belum tersedia'}
-                        </p>
+                ) : assignedTpsList.map((tps, index) => {
+                  const capacity = getTpsCapacityInfo(tps);
+                  return (
+                    <div key={tps.id} className="tps-capacity-item-card">
+                      <div className="tps-capacity-item-top">
+                        <div>
+                          <span className="tps-id-code">
+                            Prioritas #{index + 1} · ID: {tps.id}
+                          </span>
+                          <h4 className="tps-item-name">{tps.nama}</h4>
+                          <p style={{ fontSize: '0.8rem', color: '#64748b', margin: '4px 0 0' }}>
+                            {tps.lokasi || tps.kecamatan || 'Lokasi belum tersedia'}
+                          </p>
+                        </div>
+                        <span className={`tps-status-badge ${capacity.className}`} style={capacity.style}>
+                          {capacity.label}
+                        </span>
                       </div>
-                      <span className="tps-status-badge aman">{tps.status || 'Aktif'}</span>
+                      <div style={{ marginTop: 12, display: 'flex', gap: 12, fontSize: '0.85rem', flexWrap: 'wrap' }}>
+                        <div>Daya Tampung: <strong>{tps.daya_tampung_m3 ?? '—'} m³</strong></div>
+                        <div>Container: <strong>{tps.jumlah_container || '—'}</strong></div>
+                        {capacity.percentage !== null && (
+                          <div>Terisi: <strong>{capacity.percentage.toFixed(2)}%</strong></div>
+                        )}
+                      </div>
                     </div>
-                    <div style={{ marginTop: 12, display: 'flex', gap: 12, fontSize: '0.85rem' }}>
-                      <div>Daya Tampung: <strong>{tps.daya_tampung_m3 ?? '—'} m³</strong></div>
-                      <div>Container: <strong>{tps.jumlah_container || '—'}</strong></div>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           </div>
         )}
 
-        {/* TAB 3: MONITORING KAPASITAS */}
-        {activeMenu === 'kapasitas' && (
+        {activeMenu === 'jadwal' && isDriverPengangkut && (
+          <div className="tps-content-body">
+            <div className="tps-card">
+              <div className="tps-card-header">
+                <h3 className="tps-card-title">Jadwal Tugas Pengangkutan</h3>
+                <span className="tps-card-subtitle">
+                  {driverJadwal.length} jadwal di wilayah tugas
+                </span>
+              </div>
+
+              <div style={{ padding: 20 }}>
+                {driverJadwal.length === 0 ? (
+                  <p style={{ textAlign: 'center', color: '#64748b', padding: 40 }}>
+                    {isLoading
+                      ? 'Memuat jadwal tugas...'
+                      : 'Belum ada jadwal pengangkutan untuk kecamatan/TPS tugas Anda.'}
+                  </p>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    {driverJadwal.map((jadwal) => (
+                      <div
+                        key={jadwal.id}
+                        style={{
+                          border: '1px solid #e2e8f0',
+                          borderRadius: 10,
+                          padding: 16,
+                          background: '#ffffff',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          gap: 16,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <strong style={{ fontSize: '0.95rem', color: '#0f172a' }}>
+                              {jadwal.hari} · {jadwal.waktu_mulai}–{jadwal.waktu_selesai}
+                            </strong>
+                            <span
+                              className={`tps-status-badge ${
+                                jadwal.tipe === 'LIBUR' ? 'overload' : 'aman'
+                              }`}
+                            >
+                              {jadwal.tipe === 'LIBUR' ? 'Libur' : 'Pengangkutan'}
+                            </span>
+                          </div>
+                          <p style={{ margin: '6px 0 0', fontSize: '0.85rem', color: '#334155' }}>
+                            Area: <strong>{jadwal.area || '-'}</strong>
+                            {jadwal.tps_id ? ` · TPS ID: ${jadwal.tps_id}` : ''}
+                          </p>
+                          <p style={{ margin: '4px 0 0', fontSize: '0.8rem', color: '#64748b' }}>
+                            Kecamatan: {jadwal.kecamatan || '-'} · Kelurahan: {jadwal.kelurahan || '-'}
+                            {jadwal.petugas ? ` · Petugas: ${jadwal.petugas}` : ''}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: KAPASITAS TPS (DRIVER = BACA-SAJA) */}
+        {activeMenu === 'kapasitas' && isDriverPengangkut && (
+          <div className="tps-content-body">
+            <div className="tps-card">
+              <div className="tps-card-header">
+                <div>
+                  <h3 className="tps-card-title">Daftar Kapasitas TPS Ditugaskan</h3>
+                  <p style={{ margin: '4px 0 0', color: '#64748b', fontSize: '0.82rem' }}>
+                    Diurutkan dari keterisian terverifikasi tertinggi. Data diperbarui oleh Petugas TPS.
+                  </p>
+                </div>
+                <span className="tps-card-subtitle">{assignedTpsList.length} TPS</span>
+              </div>
+
+              <div className="tps-capacity-list" style={{ padding: '0 20px 20px', maxHeight: 'none' }}>
+                {assignedTpsList.length === 0 ? (
+                  <p style={{ padding: 20, textAlign: 'center', color: '#64748b' }}>
+                    {isLoading
+                      ? 'Memuat daftar TPS...'
+                      : 'Belum ada TPS yang ditugaskan kepada Anda.'}
+                  </p>
+                ) : (
+                  assignedTpsList.map((tps, index) => {
+                    const capacity = getTpsCapacityInfo(tps);
+                    const percentage = capacity.percentage ?? 0;
+                    return (
+                      <div key={tps.id} className="tps-capacity-item-card">
+                        <div className="tps-capacity-item-top">
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                            <div
+                              style={{
+                                width: 34,
+                                height: 34,
+                                borderRadius: '50%',
+                                background: capacity.percentage === null
+                                  ? '#94a3b8'
+                                  : percentage >= 80
+                                    ? '#dc2626'
+                                    : percentage >= 60
+                                      ? '#d97706'
+                                      : '#16a34a',
+                                color: '#ffffff',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                fontWeight: 800,
+                                fontSize: '0.82rem',
+                                flexShrink: 0,
+                              }}
+                            >
+                              {index + 1}
+                            </div>
+                            <div>
+                              <span className="tps-id-code">Prioritas #{index + 1} · ID: {tps.id}</span>
+                              <h4 className="tps-item-name">{tps.nama}</h4>
+                              <p style={{ fontSize: '0.8rem', color: '#64748b', margin: '4px 0 0' }}>
+                                {tps.lokasi || tps.kecamatan || 'Lokasi belum tersedia'}
+                              </p>
+                            </div>
+                          </div>
+                          <span className={`tps-status-badge ${capacity.className}`} style={capacity.style}>
+                            {capacity.label}
+                          </span>
+                        </div>
+
+                        <div className="tps-capacity-metric-row">
+                          <div className="tps-progress-bar-wrap">
+                            <div className="tps-progress-bar-labels">
+                              <span>Keterisian terverifikasi</span>
+                              <span>{capacity.percentage === null ? 'Belum ada data' : `${percentage.toFixed(2)}%`}</span>
+                            </div>
+                            <div className="tps-progress-track">
+                              <div
+                                className={`tps-progress-fill ${capacity.className}`}
+                                style={{ width: `${Math.min(100, percentage)}%` }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', gap: 12, fontSize: '0.85rem', flexWrap: 'wrap', color: '#475569' }}>
+                          <div>Daya tampung: <strong>{tps.daya_tampung_m3 ?? '—'} m³</strong></div>
+                          <div>Volume terakhir: <strong>{tps.volume_aktual_m3 ?? '—'} m³</strong></div>
+                          <div>Container: <strong>{tps.jumlah_container || '—'}</strong></div>
+                          <div>
+                            Monitoring: <strong>{tps.waktu_monitoring_terakhir
+                              ? new Date(tps.waktu_monitoring_terakhir).toLocaleString('id-ID')
+                              : 'Belum ada'}</strong>
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                          <button
+                            type="button"
+                            className="tps-btn-outline-action orange"
+                            style={{ width: 'auto' }}
+                            onClick={() => handleNavClick('prioritas')}
+                          >
+                            Lihat Rute Prioritas →
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: MONITORING KAPASITAS (PETUGAS TPS) */}
+        {activeMenu === 'kapasitas' && !isDriverPengangkut && (
           <div className="tps-content-body">
             <div className="tps-card" style={{ maxWidth: 800, margin: '0 auto' }}>
               <div className="tps-card-header">

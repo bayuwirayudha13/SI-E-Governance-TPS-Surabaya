@@ -9,7 +9,12 @@ from sqlalchemy.pool import StaticPool
 
 from auth.dependencies import get_current_user_from_token
 from core.database import Base, get_db
-from core.security import require_admin, require_petugas_tps, require_superadmin
+from core.security import (
+    require_admin,
+    require_petugas_tps,
+    require_petugas_tps_writer,
+    require_superadmin,
+)
 from models.petugas_tps_assignment import PetugasTPSAssignment
 from models.tps import TPS
 from models.tps_kelurahan import TPSKelurahan
@@ -23,6 +28,7 @@ from routes.admin_routes import (
     get_current_superadmin,
     router as admin_router,
 )
+from services.jadwal_service import get_eligible_petugas, validate_petugas
 
 
 class TpsMonitoringWorkflowTest(unittest.TestCase):
@@ -53,6 +59,16 @@ class TpsMonitoringWorkflowTest(unittest.TestCase):
             wilayah_kecamatan="Bubutan",
             wilayah_kelurahan="Tembok Dukuh",
         )
+        self.driver = User(
+            username="driver-pengangkut",
+            email="driver-pengangkut@example.test",
+            hashed_password="test",
+            nama_lengkap="Driver Pengangkut Test",
+            role="driver_pengangkut",
+            is_active=True,
+            wilayah_kecamatan="Bubutan",
+            wilayah_kelurahan="Tembok Dukuh",
+        )
         self.admin = User(
             username="admin",
             email="admin@example.test",
@@ -76,6 +92,7 @@ class TpsMonitoringWorkflowTest(unittest.TestCase):
             Kelurahan(nama="Romokalisari", kecamatan="Benowo", wilayah_kota="Surabaya"),
             self.resident,
             self.petugas,
+            self.driver,
             self.admin,
             self.superadmin,
         ])
@@ -166,10 +183,10 @@ class TpsMonitoringWorkflowTest(unittest.TestCase):
         ])
         self.db.commit()
 
-        app = FastAPI()
-        app.include_router(tps_router, prefix="/api")
-        app.include_router(petugas_tps_router, prefix="/api")
-        app.include_router(admin_router, prefix="/api")
+        self.app = FastAPI()
+        self.app.include_router(tps_router, prefix="/api")
+        self.app.include_router(petugas_tps_router, prefix="/api")
+        self.app.include_router(admin_router, prefix="/api")
 
         def override_db():
             session = self.SessionLocal()
@@ -178,16 +195,17 @@ class TpsMonitoringWorkflowTest(unittest.TestCase):
             finally:
                 session.close()
 
-        app.dependency_overrides[get_db] = override_db
-        app.dependency_overrides[get_current_user_from_token] = lambda: {
+        self.app.dependency_overrides[get_db] = override_db
+        self.app.dependency_overrides[get_current_user_from_token] = lambda: {
             "id": self.resident.id,
             "role": "warga",
         }
-        app.dependency_overrides[require_petugas_tps] = lambda: self.petugas
-        app.dependency_overrides[require_admin] = lambda: self.admin
-        app.dependency_overrides[require_superadmin] = lambda: self.superadmin
-        app.dependency_overrides[get_current_superadmin] = lambda: self.superadmin
-        self.client = TestClient(app)
+        self.app.dependency_overrides[require_petugas_tps] = lambda: self.petugas
+        self.app.dependency_overrides[require_petugas_tps_writer] = lambda: self.petugas
+        self.app.dependency_overrides[require_admin] = lambda: self.admin
+        self.app.dependency_overrides[require_superadmin] = lambda: self.superadmin
+        self.app.dependency_overrides[get_current_superadmin] = lambda: self.superadmin
+        self.client = TestClient(self.app)
 
     def tearDown(self):
         self.client.close()
@@ -349,6 +367,84 @@ class TpsMonitoringWorkflowTest(unittest.TestCase):
         self.assertIsNone(
             self.db.query(User).filter(User.email == "out-of-area@sipetasan.com").first()
         )
+
+    def test_driver_pengangkut_cannot_submit_monitoring_report(self):
+        """require_petugas_tps_writer blocks driver_pengangkut with 403 (read-only enforcement)."""
+        from fastapi import HTTPException
+
+        # driver_pengangkut must be rejected
+        with self.assertRaises(HTTPException) as ctx:
+            require_petugas_tps_writer(current_user=self.driver)
+        self.assertEqual(ctx.exception.status_code, 403)
+        self.assertIn("akses baca", ctx.exception.detail.lower())
+
+        # petugas_tps must be allowed through
+        result = require_petugas_tps_writer(current_user=self.petugas)
+        self.assertEqual(result.id, self.petugas.id)
+
+    def test_driver_pengangkut_can_read_my_tps_across_kelurahan(self):
+        """Driver Pengangkut can be assigned TPS across kelurahan in same kecamatan."""
+        # Create another TPS in same kecamatan but different kelurahan
+        other_kel_tps = TPS(
+            nama="TPS Other Kelurahan",
+            lokasi="Kelurahan Lain",
+            kecamatan="Bubutan",
+            wilayah_kota="Surabaya",
+            latitude=-7.27,
+            longitude=112.75,
+            daya_tampung_m3=10,
+            status="Aktif",
+        )
+        self.db.add(other_kel_tps)
+        self.db.flush()
+
+        # Assign both TPS to driver via superadmin endpoint
+        self.app.dependency_overrides[require_superadmin] = lambda: self.superadmin
+        response = self.client.post(
+            "/api/petugas-tps/assignments",
+            json={
+                "user_id": self.driver.id,
+                "tps_ids": [self.assigned_tps.id, other_kel_tps.id],
+            },
+        )
+        self.assertEqual(response.status_code, 201, response.text)
+
+        # Verify assignment
+        assignments = self.db.query(PetugasTPSAssignment).filter(
+            PetugasTPSAssignment.user_id == self.driver.id
+        ).all()
+        self.assertEqual({a.tps_id for a in assignments}, {self.assigned_tps.id, other_kel_tps.id})
+
+    def test_driver_pengangkut_cannot_be_assigned_tps_outside_kecamatan(self):
+        """Driver Pengangkut cannot be assigned TPS outside their kecamatan."""
+        self.app.dependency_overrides[require_superadmin] = lambda: self.superadmin
+        response = self.client.post(
+            "/api/petugas-tps/assignments",
+            json={
+                "user_id": self.driver.id,
+                "tps_ids": [self.other_district_tps.id],
+            },
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("kecamatan", response.text.lower())
+
+    def test_jadwal_driver_pengangkut_eligible_across_kelurahan(self):
+        """get_eligible_petugas returns driver_pengangkut across kelurahan in same kecamatan."""
+        eligible = get_eligible_petugas(self.db, "Bubutan", "Tembok Dukuh")
+        driver_ids = [u.id for u in eligible if u.role == "driver_pengangkut"]
+        self.assertIn(self.driver.id, driver_ids)
+
+    def test_jadwal_validate_driver_pengangkut_cross_kelurahan_same_kecamatan(self):
+        """validate_petugas allows driver_pengangkut across kelurahan in same kecamatan."""
+        # Should not raise for different kelurahan but same kecamatan
+        validated = validate_petugas(self.db, self.driver.id, "Bubutan", "Kelurahan Lain")
+        self.assertEqual(validated.id, self.driver.id)
+
+    def test_jadwal_validate_driver_pengangkut_rejects_different_kecamatan(self):
+        """validate_petugas rejects driver_pengangkut with different kecamatan."""
+        with self.assertRaises(Exception) as ctx:
+            validate_petugas(self.db, self.driver.id, "Benowo", "Romokalisari")
+        self.assertIn("Wilayah petugas", str(ctx.exception))
 
 
 if __name__ == "__main__":

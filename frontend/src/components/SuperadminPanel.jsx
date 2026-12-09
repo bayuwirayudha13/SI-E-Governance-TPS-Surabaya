@@ -4,6 +4,7 @@ import MonitoringVerificationPanel from "./MonitoringVerificationPanel";
 import TpsMapSuperadmin from "./TpsMapSuperadmin";
 import SearchableSelect from "./common/SearchableSelect";
 import "./common/SearchableSelect.css";
+import logoSipetasanImg from "../assets/images/logo_sipetasan.png";
 import {
   IconUsers,
   IconTrendingUp,
@@ -110,6 +111,10 @@ export default function SuperadminPanel({
   const [petugasOptions, setPetugasOptions] = useState([]);
   const [jadwalFilterKec, setJadwalFilterKec] = useState("");
   const [jadwalFilterKel, setJadwalFilterKel] = useState("");
+  const [jadwalViewKec, setJadwalViewKec] = useState("");
+  const [jadwalViewKel, setJadwalViewKel] = useState("");
+  const [jadwalViewKelOptions, setJadwalViewKelOptions] = useState([]);
+  const [jadwalSearch, setJadwalSearch] = useState("");
   const [tpsOptions, setTpsOptions] = useState([]);
   const [tpsOptionsLoading, setTpsOptionsLoading] = useState(false);
   const [tpsOptionsError, setTpsOptionsError] = useState("");
@@ -248,7 +253,14 @@ export default function SuperadminPanel({
     setTpsOptions([]);
     setTpsOptionsError("");
 
-    if (role !== "petugas_tps" || !kec) {
+    if (role !== "petugas_tps" && role !== "driver_pengangkut") {
+      setTpsOptionsLoading(false);
+      return () => {
+        active = false;
+      };
+    }
+
+    if (!kec) {
       setTpsOptionsLoading(false);
       return () => {
         active = false;
@@ -307,6 +319,37 @@ export default function SuperadminPanel({
       }
     })();
   }, [newJadwal.kecamatan, editingJadwal?.kecamatan]);
+
+  // Fetch kelurahan untuk filter tampilan jadwal (dikelompokkan per kecamatan)
+  useEffect(() => {
+    if (!jadwalViewKec) {
+      setJadwalViewKelOptions([]);
+      return;
+    }
+    let active = true;
+    (async () => {
+      try {
+        const r = await fetch(
+          `${API_BASE}/api/wilayah/kelurahan?kecamatan=${encodeURIComponent(jadwalViewKec)}`,
+        );
+        if (r.ok) {
+          const d = await r.json();
+          if (active) {
+            setJadwalViewKelOptions(
+              (d || []).map((x) => ({ id: x.id || x.nama, nama: x.nama || x })),
+            );
+          }
+        } else if (active) {
+          setJadwalViewKelOptions([]);
+        }
+      } catch {
+        if (active) setJadwalViewKelOptions([]);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [jadwalViewKec]);
 
   // Fetch petugas list saat kecamatan/kelurahan jadwal berubah
   useEffect(() => {
@@ -370,7 +413,8 @@ export default function SuperadminPanel({
               u.role === "driver" ||
               u.role === "petugas_kelurahan" ||
               u.role === "petugas_pengangkut" ||
-              u.role === "petugas_tps",
+              u.role === "petugas_tps" ||
+              u.role === "driver_pengangkut",
           ),
         );
       } else {
@@ -884,7 +928,11 @@ export default function SuperadminPanel({
           wilayah_kecamatan: newUser.wilayah_kecamatan || null,
           wilayah_kelurahan: newUser.wilayah_kelurahan || null,
           wilayah_kota: "Surabaya",
-          tps_ids: newUser.role === "petugas_tps" ? newUser.tps_ids || [] : [],
+          tps_ids:
+            newUser.role === "petugas_tps" ||
+            newUser.role === "driver_pengangkut"
+              ? newUser.tps_ids || []
+              : [],
         }),
       });
       let txt = await response.text();
@@ -931,7 +979,7 @@ export default function SuperadminPanel({
 
   const openEditUser = async (u) => {
     let tps_ids = [];
-    if (u.role === "petugas_tps") {
+    if (u.role === "petugas_tps" || u.role === "driver_pengangkut") {
       try {
         const response = await api.get(`/api/petugas-tps/assignments/user/${u.id}`);
         if (Array.isArray(response.data)) {
@@ -980,7 +1028,11 @@ export default function SuperadminPanel({
           wilayah_kelurahan: editUser.wilayah_kelurahan || "",
           wilayah_kota: "Surabaya",
           foto_url: fotoUrl,
-          tps_ids: editUser.role === "petugas_tps" ? editUser.tps_ids || [] : [],
+          tps_ids:
+            editUser.role === "petugas_tps" ||
+            editUser.role === "driver_pengangkut"
+              ? editUser.tps_ids || []
+              : [],
         }),
       });
       let txt = await r.text();
@@ -1192,6 +1244,105 @@ export default function SuperadminPanel({
     }
   };
 
+  const openAddJadwalModal = (kecamatan = "", kelurahan = "") => {
+    setEditingJadwal(null);
+    setNewJadwal({
+      hari: "",
+      waktu_mulai: "",
+      waktu_selesai: "",
+      area: "",
+      petugas: "",
+      petugas_id: null,
+      tipe: "Rutin",
+      tps_id: null,
+      kecamatan,
+      kelurahan,
+    });
+    setJadwalFilterKec(kecamatan);
+    setJadwalFilterKel(kelurahan);
+    if (kecamatan) fetchPetugasList(kecamatan, kelurahan);
+    setShowAddJadwalModal(true);
+  };
+
+  // ===== Jadwal Pengambilan dikelompokkan per kecamatan & kelurahan =====
+  const JADWAL_DAY_ORDER = [
+    "Senin",
+    "Selasa",
+    "Rabu",
+    "Kamis",
+    "Jumat",
+    "Sabtu",
+    "Minggu",
+  ];
+  const todayName = JADWAL_DAY_ORDER[(new Date().getDay() + 6) % 7];
+
+  const jadwalSearchTerm = jadwalSearch.trim().toLowerCase();
+  const filteredJadwals = jadwals.filter((j) => {
+    const kec = (j.kecamatan || "").trim();
+    const kel = (j.kelurahan || "").trim();
+    if (jadwalViewKec && kec !== jadwalViewKec) return false;
+    if (jadwalViewKel && kel !== jadwalViewKel) return false;
+    if (!jadwalSearchTerm) return true;
+    return [j.hari, j.area, j.petugas, j.tipe, kec, kel]
+      .filter(Boolean)
+      .some((value) => String(value).toLowerCase().includes(jadwalSearchTerm));
+  });
+
+  const jadwalGroupMap = new Map();
+  filteredJadwals.forEach((j) => {
+    const kecamatan = (j.kecamatan || "").trim() || "Wilayah belum diatur";
+    const kelurahan = (j.kelurahan || "").trim() || "Kelurahan belum diatur";
+
+    if (!jadwalGroupMap.has(kecamatan)) {
+      jadwalGroupMap.set(kecamatan, {
+        kecamatan,
+        total: 0,
+        kelurahanMap: new Map(),
+      });
+    }
+    const kecGroup = jadwalGroupMap.get(kecamatan);
+    kecGroup.total += 1;
+
+    if (!kecGroup.kelurahanMap.has(kelurahan)) {
+      kecGroup.kelurahanMap.set(kelurahan, { kelurahan, items: [] });
+    }
+    kecGroup.kelurahanMap.get(kelurahan).items.push(j);
+  });
+
+  const sortJadwalItems = (items) =>
+    [...items].sort((a, b) => {
+      const dayDiff =
+        JADWAL_DAY_ORDER.indexOf(a.hari) - JADWAL_DAY_ORDER.indexOf(b.hari);
+      if (dayDiff !== 0) return dayDiff;
+      return String(a.waktu_mulai || "").localeCompare(
+        String(b.waktu_mulai || ""),
+      );
+    });
+
+  const jadwalGroups = Array.from(jadwalGroupMap.values())
+    .map((group) => {
+      const kelurahanList = Array.from(group.kelurahanMap.values())
+        .map((sub) => ({ ...sub, items: sortJadwalItems(sub.items) }))
+        .sort((a, b) => a.kelurahan.localeCompare(b.kelurahan));
+      return { ...group, kelurahanList };
+    })
+    .sort((a, b) => {
+      if (a.kecamatan === "Wilayah belum diatur") return 1;
+      if (b.kecamatan === "Wilayah belum diatur") return -1;
+      return a.kecamatan.localeCompare(b.kecamatan);
+    });
+
+  const jadwalKelurahanCount = jadwalGroups.reduce(
+    (total, group) => total + group.kelurahanList.length,
+    0,
+  );
+  const isJadwalFilterActive = Boolean(
+    jadwalSearchTerm || jadwalViewKec || jadwalViewKel,
+  );
+  const jadwalKecamatanNames = kecamatanOptions.length
+    ? kecamatanOptions.map((k) => k.nama)
+    : KEC_DEFAULT;
+
   return (
     <div className="admin-container">
       {/* Mobile Sticky Top Header Bar with Hamburger Button */}
@@ -1226,11 +1377,8 @@ export default function SuperadminPanel({
               window.scrollTo({ top: 0, behavior: "smooth" });
             }}
           >
-            <div
-              className="admin-mobile-logo-icon"
-              style={{ background: "#059669" }}
-            >
-              SA
+            <div className="admin-mobile-logo-icon sipetasan-logo-box">
+              <img src={logoSipetasanImg} alt="Logo SI-Petasan" />
             </div>
             <div className="admin-mobile-brand-title">
               <span>SI-Petasan</span>
@@ -1318,20 +1466,14 @@ export default function SuperadminPanel({
             }}
           >
             <div
+              className="sipetasan-logo-box"
               style={{
-                background: "#059669",
-                color: "#fff",
-                width: "30px",
-                height: "30px",
+                width: "32px",
+                height: "32px",
                 borderRadius: "8px",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontWeight: "bold",
-                fontSize: "0.85rem",
               }}
             >
-              SA
+              <img src={logoSipetasanImg} alt="Logo SI-Petasan" />
             </div>
             <div style={{ display: "flex", flexDirection: "column" }}>
               <span
@@ -1603,8 +1745,8 @@ export default function SuperadminPanel({
       >
         <div className="admin-logo-badge">
           <div className="admin-logo-left">
-            <div className="admin-logo-icon" title="SI-PETASAN">
-              SA
+            <div className="admin-logo-icon sipetasan-logo-box" title="SI-PETASAN">
+              <img src={logoSipetasanImg} alt="Logo SI-Petasan" />
             </div>
             {!isSidebarCollapsed && (
               <div className="admin-brand-info">
@@ -3738,78 +3880,281 @@ export default function SuperadminPanel({
         {activeMenu === "jadwal" && (
           <div className="admin-content-view">
             <div className="admin-card full-table-card">
-              <div className="table-header-row">
-                <h3 className="admin-card-title">
-                  CRUD Jadwal Pengambilan Sampah
-                </h3>
+              <div className="table-header-row jadwal-header-row">
+                <div>
+                  <h3 className="admin-card-title jadwal-card-title">
+                    Jadwal Pengambilan Sampah
+                  </h3>
+                  <p className="jadwal-subtitle">
+                    Jadwal disusun per kecamatan dan kelurahan agar rute
+                    pengambilan sampah lebih teratur.
+                  </p>
+                </div>
                 <button
                   type="button"
                   className="btn-add-primary"
-                  onClick={() => {
-                    setEditingJadwal(null);
-                    setShowAddJadwalModal(true);
-                  }}
+                  onClick={() => openAddJadwalModal()}
                 >
                   + Tambah Jadwal
                 </button>
               </div>
-              <div className="admin-table-wrap">
-                <table className="admin-table">
-                  <thead>
-                    <tr>
-                      <th>HARI</th>
-                      <th>AREA</th>
-                      <th>WAKTU</th>
-                      <th>PETUGAS</th>
-                      <th>KECAMATAN</th>
-                      <th>KELURAHAN</th>
-                      <th>TIPE</th>
-                      <th>AKSI</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {jadwals.map((j) => (
-                      <tr key={j.id}>
-                        <td><strong>{j.hari}</strong></td>
-                        <td>{j.area}</td>
-                        <td>
-                          {j.waktu_mulai} - {j.waktu_selesai}
-                        </td>
-                        <td>{j.petugas || "—"}</td>
-                        <td>{j.kecamatan || "—"}</td>
-                        <td>{j.kelurahan || "—"}</td>
-                        <td>
-                          <span className={`status-pill ${j.tipe === "Libur" ? "status-nonaktif" : j.tipe === "Besar" ? "status-aktif" : ""}`}>
-                            {j.tipe}
-                          </span>
-                        </td>
-                        <td style={{display:"flex",gap:"6px"}}>
-                          <button
-                            type="button"
-                            className="btn-table-edit"
-                            style={{background:"#0284c7",color:"#fff",border:"none",padding:"4px 8px",borderRadius:"4px",cursor:"pointer"}}
-                            onClick={() => {
-                              setEditingJadwal({...j});
-                              setJadwalFilterKec(j.kecamatan||"");
-                              setJadwalFilterKel(j.kelurahan||"");
-                              setShowEditJadwalModal(true);
-                            }}
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            className="btn-table-delete"
-                            onClick={() => handleDeleteJadwal(j.id)}
-                          >
-                            &times; Hapus
-                          </button>
-                        </td>
-                      </tr>
+
+              <div className="jadwal-filter-bar">
+                <div className="jadwal-filter-field jadwal-filter-search">
+                  <label htmlFor="jadwal-search">Cari Jadwal</label>
+                  <input
+                    id="jadwal-search"
+                    type="search"
+                    placeholder="Cari hari, area, petugas..."
+                    value={jadwalSearch}
+                    onChange={(e) => setJadwalSearch(e.target.value)}
+                  />
+                </div>
+                <div className="jadwal-filter-field">
+                  <label htmlFor="jadwal-filter-kec">Kecamatan</label>
+                  <select
+                    id="jadwal-filter-kec"
+                    value={jadwalViewKec}
+                    onChange={(e) => {
+                      setJadwalViewKec(e.target.value);
+                      setJadwalViewKel("");
+                    }}
+                  >
+                    <option value="">Semua Kecamatan</option>
+                    {jadwalKecamatanNames.map((nama) => (
+                      <option key={nama} value={nama}>
+                        {nama}
+                      </option>
                     ))}
-                  </tbody>
-                </table>
+                  </select>
+                </div>
+                <div className="jadwal-filter-field">
+                  <label htmlFor="jadwal-filter-kel">Kelurahan</label>
+                  <select
+                    id="jadwal-filter-kel"
+                    value={jadwalViewKel}
+                    disabled={!jadwalViewKec}
+                    onChange={(e) => setJadwalViewKel(e.target.value)}
+                  >
+                    <option value="">
+                      {jadwalViewKec ? "Semua Kelurahan" : "Pilih kecamatan dulu"}
+                    </option>
+                    {jadwalViewKelOptions.map((k) => (
+                      <option key={k.id || k.nama} value={k.nama}>
+                        {k.nama}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {isJadwalFilterActive && (
+                  <button
+                    type="button"
+                    className="jadwal-filter-reset"
+                    onClick={() => {
+                      setJadwalSearch("");
+                      setJadwalViewKec("");
+                      setJadwalViewKel("");
+                    }}
+                  >
+                    Reset Filter
+                  </button>
+                )}
               </div>
+
+              <div className="jadwal-summary-row">
+                <span className="jadwal-summary-chip">
+                  <strong>{filteredJadwals.length}</strong> Jadwal
+                </span>
+                <span className="jadwal-summary-chip">
+                  <strong>{jadwalGroups.length}</strong> Kecamatan
+                </span>
+                <span className="jadwal-summary-chip">
+                  <strong>{jadwalKelurahanCount}</strong> Kelurahan
+                </span>
+              </div>
+
+              {jadwalGroups.length === 0 ? (
+                <div className="jadwal-empty-state">
+                  <div className="jadwal-empty-icon">
+                    <IconCalendar size={30} />
+                  </div>
+                  <h4>
+                    {jadwals.length === 0
+                      ? "Belum ada jadwal pengambilan sampah"
+                      : "Tidak ada jadwal yang cocok dengan filter"}
+                  </h4>
+                  <p>
+                    {jadwals.length === 0
+                      ? "Tambahkan jadwal pertama dan pilih kecamatan serta kelurahan yang dilayani."
+                      : "Coba ubah kecamatan, kelurahan, atau kata kunci pencarian."}
+                  </p>
+                  {isJadwalFilterActive ? (
+                    <button
+                      type="button"
+                      className="btn-add-primary"
+                      onClick={() => {
+                        setJadwalSearch("");
+                        setJadwalViewKec("");
+                        setJadwalViewKel("");
+                      }}
+                    >
+                      Reset Filter
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn-add-primary"
+                      onClick={() => openAddJadwalModal()}
+                    >
+                      + Tambah Jadwal
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="jadwal-group-list">
+                  {jadwalGroups.map((group) => (
+                    <section
+                      className="jadwal-kec-card"
+                      key={group.kecamatan}
+                    >
+                      <div className="jadwal-kec-header">
+                        <div className="jadwal-kec-title-wrap">
+                          <span className="jadwal-kec-icon">
+                            <IconMap size={18} />
+                          </span>
+                          <div>
+                            <h4 className="jadwal-kec-title">
+                              Kecamatan {group.kecamatan}
+                            </h4>
+                            <p className="jadwal-kec-meta">
+                              {group.kelurahanList.length} kelurahan &middot;{" "}
+                              {group.total} jadwal
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="jadwal-kel-list">
+                        {group.kelurahanList.map((sub) => (
+                          <div
+                            className="jadwal-kel-block"
+                            key={`${group.kecamatan}-${sub.kelurahan}`}
+                          >
+                            <div className="jadwal-kel-header">
+                              <div className="jadwal-kel-title">
+                                <IconBuilding size={15} />
+                                <span>Kelurahan {sub.kelurahan}</span>
+                                <span className="jadwal-kel-count">
+                                  {sub.items.length} jadwal
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                className="jadwal-quick-add"
+                                onClick={() =>
+                                  openAddJadwalModal(
+                                    group.kecamatan === "Wilayah belum diatur"
+                                      ? ""
+                                      : group.kecamatan,
+                                    sub.kelurahan === "Kelurahan belum diatur"
+                                      ? ""
+                                      : sub.kelurahan,
+                                  )
+                                }
+                              >
+                                + Jadwal
+                              </button>
+                            </div>
+
+                            <div className="admin-table-wrap">
+                              <table className="admin-table jadwal-table">
+                                <thead>
+                                  <tr>
+                                    <th>HARI</th>
+                                    <th>AREA / ZONA</th>
+                                    <th>WAKTU</th>
+                                    <th>PETUGAS</th>
+                                    <th>TIPE</th>
+                                    <th>AKSI</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {sub.items.map((j) => (
+                                    <tr
+                                      key={j.id}
+                                      className={
+                                        j.hari === todayName ? "is-today" : ""
+                                      }
+                                    >
+                                      <td>
+                                        <div className="jadwal-day-cell">
+                                          <strong>{j.hari}</strong>
+                                          {j.hari === todayName && (
+                                            <span className="jadwal-today-badge">
+                                              Hari ini
+                                            </span>
+                                          )}
+                                        </div>
+                                      </td>
+                                      <td>{j.area || "—"}</td>
+                                      <td className="text-mono">
+                                        {j.waktu_mulai} - {j.waktu_selesai}
+                                      </td>
+                                      <td>{j.petugas || "—"}</td>
+                                      <td>
+                                        <span
+                                          className={`status-pill ${
+                                            j.tipe === "Libur"
+                                              ? "status-nonaktif"
+                                              : j.tipe === "Besar"
+                                                ? "status-menunggu"
+                                                : "status-aktif"
+                                          }`}
+                                        >
+                                          {j.tipe}
+                                        </span>
+                                      </td>
+                                      <td>
+                                        <div className="action-buttons-cell">
+                                          <button
+                                            type="button"
+                                            className="btn-table-edit"
+                                            onClick={() => {
+                                              setEditingJadwal({ ...j });
+                                              setJadwalFilterKec(
+                                                j.kecamatan || "",
+                                              );
+                                              setJadwalFilterKel(
+                                                j.kelurahan || "",
+                                              );
+                                              setShowEditJadwalModal(true);
+                                            }}
+                                          >
+                                            Edit
+                                          </button>
+                                          <button
+                                            type="button"
+                                            className="btn-table-delete"
+                                            onClick={() =>
+                                              handleDeleteJadwal(j.id)
+                                            }
+                                          >
+                                            &times; Hapus
+                                          </button>
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -4160,6 +4505,10 @@ export default function SuperadminPanel({
                     { id: "driver", nama: "Driver" },
                     { id: "petugas_kelurahan", nama: "Petugas Kelurahan" },
                     { id: "petugas_tps", nama: "Petugas TPS" },
+                    {
+                      id: "driver_pengangkut",
+                      nama: "Petugas Driver Pengangkut Sampah",
+                    },
                   ]}
                   getOptionLabel={(opt) => opt.nama}
                   getOptionValue={(opt) => opt.id}
@@ -4171,7 +4520,8 @@ export default function SuperadminPanel({
               {(newUser.role === "driver" ||
                 newUser.role === "petugas_kelurahan" ||
                 newUser.role === "petugas_pengangkut" ||
-                newUser.role === "petugas_tps") && (
+                newUser.role === "petugas_tps" ||
+                newUser.role === "driver_pengangkut") && (
                 <>
                   <div className="form-group">
                     <label className="form-label">Kecamatan Tugas</label>
@@ -4212,7 +4562,8 @@ export default function SuperadminPanel({
                   </div>
                 </>
               )}
-              {(newUser.role === "petugas_tps") && (
+              {(newUser.role === "petugas_tps" ||
+                newUser.role === "driver_pengangkut") && (
                 <div className="form-group">
                   <label className="form-label">TPS Tanggung Jawab</label>
                   <SearchableSelect
@@ -4243,7 +4594,9 @@ export default function SuperadminPanel({
                           ? "Pilih Kecamatan terlebih dahulu untuk menampilkan daftar TPS"
                           : tpsOptions.length === 0
                             ? "Tidak ada TPS aktif di kecamatan ini."
-                            : "Pilih satu atau beberapa TPS"}
+                            : newUser.role === "driver_pengangkut"
+                              ? "Pilih satu atau beberapa TPS (boleh lintas kelurahan selama masih satu kecamatan)."
+                              : "Pilih satu atau beberapa TPS"}
                   </small>
                 </div>
               )}
@@ -4271,7 +4624,8 @@ export default function SuperadminPanel({
                 <button
                   type="submit"
                   className="btn-add-primary"
-                  disabled={isLoading || (newUser.role === "petugas_tps" && (
+                  disabled={isLoading || ((newUser.role === "petugas_tps" ||
+                    newUser.role === "driver_pengangkut") && (
                     tpsOptionsLoading || Boolean(tpsOptionsError) ||
                     tpsOptions.length === 0 || !newUser.tps_ids?.length
                   ))}
@@ -4387,6 +4741,10 @@ export default function SuperadminPanel({
                     { id: "petugas_kelurahan", nama: "Petugas Kelurahan" },
                     { id: "petugas_pengangkut", nama: "Petugas Pengangkut" },
                     { id: "petugas_tps", nama: "Petugas TPS" },
+                    {
+                      id: "driver_pengangkut",
+                      nama: "Petugas Driver Pengangkut Sampah",
+                    },
                   ]}
                   getOptionLabel={(opt) => opt.nama}
                   getOptionValue={(opt) => opt.id}
@@ -4397,7 +4755,8 @@ export default function SuperadminPanel({
               {(editUser.role === "petugas_pengangkut" ||
                 editUser.role === "driver" ||
                 editUser.role === "petugas_kelurahan" ||
-                editUser.role === "petugas_tps") && (
+                editUser.role === "petugas_tps" ||
+                editUser.role === "driver_pengangkut") && (
                 <>
                   <div className="form-group">
                     <label className="form-label">Kecamatan Tugas</label>
@@ -4437,7 +4796,8 @@ export default function SuperadminPanel({
                   </div>
                 </>
               )}
-              {(editUser.role === "petugas_tps") && (
+              {(editUser.role === "petugas_tps" ||
+                editUser.role === "driver_pengangkut") && (
                 <div className="form-group">
                   <label className="form-label">TPS Tanggung Jawab</label>
                   <SearchableSelect
@@ -4468,7 +4828,9 @@ export default function SuperadminPanel({
                           ? "Pilih Kecamatan terlebih dahulu untuk menampilkan daftar TPS"
                           : tpsOptions.length === 0
                             ? "Tidak ada TPS aktif di kecamatan ini."
-                            : "Pilih satu atau beberapa TPS"}
+                            : editUser.role === "driver_pengangkut"
+                              ? "Pilih satu atau beberapa TPS (boleh lintas kelurahan selama masih satu kecamatan)."
+                              : "Pilih satu atau beberapa TPS"}
                   </small>
                 </div>
               )}
@@ -4496,7 +4858,8 @@ export default function SuperadminPanel({
                 <button
                   type="submit"
                   className="btn-add-primary"
-                  disabled={isLoading || (editUser.role === "petugas_tps" && (
+                  disabled={isLoading || ((editUser.role === "petugas_tps" ||
+                    editUser.role === "driver_pengangkut") && (
                     tpsOptionsLoading || Boolean(tpsOptionsError) ||
                     tpsOptions.length === 0 || !editUser.tps_ids?.length
                   ))}
@@ -4748,7 +5111,7 @@ export default function SuperadminPanel({
                   }}
                   options={petugasOptions.map((p) => ({
                     id: p.id,
-                    nama: `${p.nama_lengkap} (${p.wilayah_kecamatan}/${p.wilayah_kelurahan})`,
+                    nama: `${p.nama_lengkap} (${p.wilayah_kecamatan}/${p.wilayah_kelurahan || 'semua kelurahan'})`,
                   }))}
                   getOptionLabel={(opt) => opt.nama}
                   getOptionValue={(opt) => String(opt.id)}
@@ -4919,7 +5282,7 @@ export default function SuperadminPanel({
                   }}
                   options={petugasOptions.map((p) => ({
                     id: p.id,
-                    nama: `${p.nama_lengkap} ({p.wilayah_kecamatan}/{p.wilayah_kelurahan})`,
+                    nama: `${p.nama_lengkap} (${p.wilayah_kecamatan}/${p.wilayah_kelurahan || 'semua kelurahan'})`,
                   }))}
                   getOptionLabel={(opt) => opt.nama}
                   getOptionValue={(opt) => String(opt.id)}

@@ -16,17 +16,31 @@ def get_jadwal_by_wilayah(db: Session, kecamatan: str, kelurahan: str) -> List[J
 def get_jadwal_by_id(db: Session, jadwal_id: int) -> Optional[JadwalPengambilan]:
     return db.query(JadwalPengambilan).filter(JadwalPengambilan.id == jadwal_id).first()
 
+JADWAL_OFFICER_ROLES = (
+    "petugas",
+    "petugas_pengangkut",
+    "petugas_kelurahan",
+    "petugas_tps",
+    "driver",
+    "driver_pengangkut",
+)
+
+
 def validate_petugas(db: Session, petugas_id: int, kecamatan: str, kelurahan: str):
     petugas = db.query(User).filter(
         User.id == petugas_id,
-        User.role == "petugas",
+        User.role.in_(JADWAL_OFFICER_ROLES),
         User.is_active == True
     ).first()
     
     if not petugas:
         raise Exception("Petugas tidak ditemukan, tidak aktif, atau bukan role petugas")
     
-    if petugas.wilayah_kecamatan != kecamatan or petugas.wilayah_kelurahan != kelurahan:
+    if petugas.wilayah_kecamatan != kecamatan:
+        raise Exception(f"Wilayah petugas ({petugas.wilayah_kecamatan}/{petugas.wilayah_kelurahan}) tidak sesuai dengan wilayah jadwal ({kecamatan}/{kelurahan})")
+
+    # Driver Pengangkut bertugas lintas kelurahan dalam satu kecamatan.
+    if petugas.role != "driver_pengangkut" and petugas.wilayah_kelurahan != kelurahan:
         raise Exception(f"Wilayah petugas ({petugas.wilayah_kecamatan}/{petugas.wilayah_kelurahan}) tidak sesuai dengan wilayah jadwal ({kecamatan}/{kelurahan})")
     
     return petugas
@@ -79,9 +93,15 @@ def delete_jadwal(db: Session, jadwal_id: int) -> bool:
     return True
 
 def get_eligible_petugas(db: Session, kecamatan: str, kelurahan: str) -> List[User]:
-    return db.query(User).filter(
-        User.role.in_(["petugas_pengangkut", "driver"]),
+    petugas_list = db.query(User).filter(
+        User.role.in_(JADWAL_OFFICER_ROLES),
         User.is_active == True,
         User.wilayah_kecamatan == kecamatan,
-        User.wilayah_kelurahan == kelurahan
     ).all()
+    # Driver Pengangkut boleh ditugaskan ke seluruh kelurahan di kecamatannya.
+    return [
+        petugas
+        for petugas in petugas_list
+        if petugas.role == "driver_pengangkut"
+        or petugas.wilayah_kelurahan == kelurahan
+    ]
