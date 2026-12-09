@@ -27,6 +27,7 @@ export default function HeroMap({ onOpenTpsModal, onOpenDetail, onOpenReport }) 
   const tpsDataRef = useRef([]);
   const actionsRef = useRef({});
 
+  const [mapType, setMapType] = useState('osm'); // 'osm' | 'satellite'
   const [tpsData, setTpsData] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -144,6 +145,23 @@ export default function HeroMap({ onOpenTpsModal, onOpenDetail, onOpenReport }) 
     }
   }, []);
 
+  // Update Tile Layer when mapType changes
+  useEffect(() => {
+    if (!mapInstanceRef.current) return;
+
+    if (tileLayerRef.current) {
+      mapInstanceRef.current.removeLayer(tileLayerRef.current);
+    }
+
+    const currentTileConfig = TILE_URLS[mapType] || TILE_URLS.osm;
+    const newTile = L.tileLayer(currentTileConfig.url, {
+      maxZoom: 19,
+      attribution: currentTileConfig.attribution
+    }).addTo(mapInstanceRef.current);
+
+    tileLayerRef.current = newTile;
+  }, [mapType]);
+
   // Update Markers when tpsData changes
   useEffect(() => {
     if (!mapInstanceRef.current || !markersLayerRef.current || isLoading) return;
@@ -239,6 +257,30 @@ export default function HeroMap({ onOpenTpsModal, onOpenDetail, onOpenReport }) 
 
   return (
     <div className="hero-map-wrapper">
+      {/* Floating Layer Mode Switcher: OSM Standard vs Satellite */}
+      <div className="hero-map-header-controls">
+        <div className="osm-map-controls-overlay">
+          <div className="osm-mode-switcher">
+            <button
+              type="button"
+              className={`osm-mode-btn ${mapType === 'osm' ? 'active' : ''}`}
+              onClick={() => setMapType('osm')}
+              title="Tampilkan peta OpenStreetMap standar"
+            >
+              OSM Standar
+            </button>
+            <button
+              type="button"
+              className={`osm-mode-btn ${mapType === 'satellite' ? 'active' : ''}`}
+              onClick={() => setMapType('satellite')}
+              title="Tampilkan peta citra satelit OpenStreetMap"
+            >
+              OSM Satelit
+            </button>
+          </div>
+        </div>
+      </div>
+
       {/* Leaflet OpenStreetMap Container */}
       <div
         ref={mapContainerRef}

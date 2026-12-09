@@ -1217,8 +1217,8 @@ export default function AuthPage({
             </h1>
 
             <p className="auth-hero-desc">
-              Bergabunglah dengan ribuan warga Kelurahan Sukamaju yang sudah
-              aktif memilah sampah dan mendapat poin reward.
+              Bergabunglah dengan ribuan warga Surabaya yang sudah aktif
+              memilah sampah dan mendapat poin reward.
             </p>
 
             {/* STATS */}
