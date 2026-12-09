@@ -2140,6 +2140,28 @@
   gap: 12px;
 }
 
+.warga-alamat-pratinjau {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 13px;
+  border: 1px dashed #86efac;
+  border-radius: 8px;
+  background: #f0fdf4;
+  color: #166534;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.warga-alamat-pratinjau span {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #15803d;
+}
+
 .warga-quick-presets {
   display: flex;
   flex-wrap: wrap;
