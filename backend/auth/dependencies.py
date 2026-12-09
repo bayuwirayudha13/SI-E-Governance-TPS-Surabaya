@@ -46,7 +46,16 @@ def get_current_user_from_token(
         raise HTTPException(status_code=401, detail="Invalid or expired token")
     
     # Query User table for petugas/admin/superadmin/driver/petugas_tps
-    if role in ["petugas_pengangkut", "petugas", "admin", "superadmin", "driver", "petugas_tps"]:
+    if role in [
+        "petugas_pengangkut",
+        "petugas",
+        "admin",
+        "superadmin",
+        "driver",
+        "driver_pengangkut",
+        "petugas_tps",
+        "petugas_kelurahan",
+    ]:
         user = db.query(User).filter(User.id == user_id, User.email == email).first()
         if not user:
             raise HTTPException(status_code=401, detail="User not found")
@@ -65,8 +74,8 @@ def get_current_user_from_token(
             "wilayah_kelurahan": getattr(user, "wilayah_kelurahan", None),
             "wilayah_kota": getattr(user, "wilayah_kota", None),
             "foto_url": getattr(user, "foto_url", None),
+            "foto_profil": getattr(user, "foto_url", None),
             "is_active": getattr(user, "is_active", True),
-            "foto_profil": warga.foto_profil,
         }
     
     # Query Warga table for warga role

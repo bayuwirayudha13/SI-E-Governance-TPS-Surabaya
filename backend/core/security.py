@@ -129,14 +129,47 @@ def require_petugas_kelurahan(current_user: User = Depends(get_current_user)) ->
 
 
 def require_petugas_tps(current_user: User = Depends(get_current_user)) -> User:
-    """Petugas TPS only"""
-    if current_user.role != "petugas_tps":
-        raise HTTPException(status_code=403, detail="Akses khusus Petugas TPS")
+    """Petugas TPS atau Petugas Driver Pengangkut Sampah.
+
+    Driver pengangkut memakai panel dan endpoint yang sama dengan Petugas TPS,
+    tetapi cakupan TPS-nya selebar kecamatan (boleh lintas kelurahan).
+    """
+    if current_user.role not in ["petugas_tps", "driver_pengangkut"]:
+        raise HTTPException(
+            status_code=403,
+            detail="Akses khusus Petugas TPS / Driver Pengangkut",
+        )
+    return current_user
+
+
+def require_petugas_tps_writer(current_user: User = Depends(require_petugas_tps)) -> User:
+    """Petugas TPS yang boleh mengirim laporan monitoring.
+
+    Driver Pengangkut Sampah memakai panel yang sama, tetapi bersifat
+    baca-saja (read-only): boleh melihat prioritas, rute, jadwal, dan
+    kapasitas TPS, tetapi tidak boleh membuat laporan monitoring.
+    """
+    if current_user.role == "driver_pengangkut":
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "Driver Pengangkut hanya memiliki akses baca. "
+                "Laporan monitoring kapasitas dikirim oleh Petugas TPS."
+            ),
+        )
     return current_user
 
 
 def require_admin_or_petugas_tps(current_user: User = Depends(get_current_user)) -> User:
-    """Admin or Petugas TPS only"""
-    if current_user.role not in ["admin", "superadmin", "petugas_tps"]:
-        raise HTTPException(status_code=403, detail="Akses khusus Admin / Petugas TPS")
+    """Admin, Superadmin, Petugas TPS, atau Driver Pengangkut only"""
+    if current_user.role not in [
+        "admin",
+        "superadmin",
+        "petugas_tps",
+        "driver_pengangkut",
+    ]:
+        raise HTTPException(
+            status_code=403,
+            detail="Akses khusus Admin / Petugas TPS / Driver Pengangkut",
+        )
     return current_user

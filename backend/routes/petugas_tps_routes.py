@@ -12,10 +12,12 @@ from core.security import (
     get_current_user,
     require_admin,
     require_petugas_tps,
+    require_petugas_tps_writer,
     require_superadmin,
 )
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from zoneinfo import ZoneInfo
 from models.petugas_tps_assignment import PetugasTPSAssignment
@@ -33,6 +35,7 @@ from services.petugas_tps_assignment_service import (
     get_petugas_tps_assignments_by_tps_id,
     remove_petugas_tps_assignment,
     get_all_petugas_tps_assignments,
+    validate_driver_pengangkut_scope,
     validate_petugas_tps_scope,
 )
 from services.tps_monitoring_report_service import (
@@ -163,9 +166,11 @@ def list_petugas_tps_users(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_superadmin),
 ):
-    """List semua Petugas TPS (Superadmin only)"""
+    """List semua Petugas TPS dan Driver Pengangkut (Superadmin only)"""
     users = (
-        db.query(User).filter(User.role == "petugas_tps").all()
+        db.query(User)
+        .filter(User.role.in_(["petugas_tps", "driver_pengangkut"]))
+        .all()
     )
     return [
         {
@@ -213,19 +218,25 @@ def assign_tps_to_petugas(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_superadmin),
 ):
-    """Assign TPS(s) to a Petugas TPS (Superadmin only)"""
+    """Assign TPS(s) to a Petugas TPS / Driver Pengangkut (Superadmin only)"""
     user = db.query(User).filter(User.id == data.user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User tidak ditemukan")
-    if user.role != "petugas_tps":
+    if user.role not in ("petugas_tps", "driver_pengangkut"):
         raise HTTPException(
-            status_code=400, detail="User tidak memiliki role Petugas TPS"
+            status_code=400,
+            detail="User tidak memiliki role Petugas TPS / Driver Pengangkut",
         )
 
     try:
-        tps_ids = validate_petugas_tps_scope(
-            db, user.wilayah_kecamatan or "", user.wilayah_kelurahan, data.tps_ids
-        )
+        if user.role == "driver_pengangkut":
+            tps_ids = validate_driver_pengangkut_scope(
+                db, user.wilayah_kecamatan or "", data.tps_ids
+            )
+        else:
+            tps_ids = validate_petugas_tps_scope(
+                db, user.wilayah_kecamatan or "", user.wilayah_kelurahan, data.tps_ids
+            )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -265,27 +276,91 @@ def get_my_assigned_tps(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_petugas_tps),
 ):
-    """Get TPS assigned to current Petugas TPS"""
+    """Get TPS assigned to current Petugas TPS / Driver Pengangkut.
+
+    Hasil sudah diurutkan dari TPS paling mendesak (persentase keterisian
+    terverifikasi tertinggi) agar bisa langsung dipakai sebagai daftar
+    prioritas dan urutan rute pengangkutan. TPS tanpa laporan terverifikasi
+    diletakkan di akhir.
+    """
     assignments = get_petugas_tps_assignments_by_user_id(db, current_user.id)
+    assigned_ids = [a.tps_id for a in assignments]
+    if not assigned_ids:
+        return []
+
+    latest_approved_report_id = (
+        select(TPSMonitoringReport.id)
+        .where(
+            TPSMonitoringReport.tps_id == TPS.id,
+            TPSMonitoringReport.status_verifikasi == "Disetujui",
+        )
+        .order_by(
+            TPSMonitoringReport.waktu_monitoring.desc(),
+            TPSMonitoringReport.id.desc(),
+        )
+        .limit(1)
+        .correlate(TPS)
+        .scalar_subquery()
+    )
+    rows = (
+        db.query(TPS, TPSMonitoringReport)
+        .outerjoin(
+            TPSMonitoringReport,
+            TPSMonitoringReport.id == latest_approved_report_id,
+        )
+        .filter(TPS.id.in_(assigned_ids))
+        .all()
+    )
+
     result = []
-    for a in assignments:
-        tps = db.query(TPS).filter(TPS.id == a.tps_id).first()
-        if tps:
-            result.append(
-                {
-                    "id": tps.id,
-                    "nama": tps.nama,
-                    "lokasi": tps.lokasi,
-                    "kecamatan": tps.kecamatan,
-                    "wilayah_kota": tps.wilayah_kota,
-                    "latitude": str(tps.latitude) if tps.latitude else None,
-                    "longitude": str(tps.longitude) if tps.longitude else None,
-                    "daya_tampung_m3": str(tps.daya_tampung_m3) if tps.daya_tampung_m3 is not None else None,
-                    "status": tps.status,
-                    "jenis_tps": tps.jenis_tps,
-                    "jumlah_container": tps.jumlah_container,
-                }
+    for tps, report in rows:
+        percentage = float(report.persentase_kapasitas) if report else None
+        remaining_percentage = (
+            round(max(0.0, 100.0 - percentage), 2)
+            if percentage is not None
+            else None
+        )
+        capacity_status = None
+        if percentage is not None:
+            capacity_status = (
+                "Aman" if percentage <= 60
+                else "Waspada" if percentage < 80
+                else "Kritis"
             )
+
+        result.append(
+            {
+                "id": tps.id,
+                "nama": tps.nama,
+                "lokasi": tps.lokasi,
+                "kecamatan": tps.kecamatan,
+                "wilayah_kota": tps.wilayah_kota,
+                "latitude": str(tps.latitude) if tps.latitude else None,
+                "longitude": str(tps.longitude) if tps.longitude else None,
+                "daya_tampung_m3": str(tps.daya_tampung_m3) if tps.daya_tampung_m3 is not None else None,
+                "status": tps.status,
+                "jenis_tps": tps.jenis_tps,
+                "jumlah_container": tps.jumlah_container,
+                "persentase_kapasitas": percentage,
+                "persentase_tersisa": remaining_percentage,
+                "volume_aktual_m3": float(report.volume_aktual_m3) if report else None,
+                "status_kapasitas": capacity_status,
+                "waktu_monitoring_terakhir": (
+                    report.waktu_monitoring.isoformat()
+                    if report and report.waktu_monitoring
+                    else None
+                ),
+                "ada_monitoring_terverifikasi": report is not None,
+            }
+        )
+
+    result.sort(
+        key=lambda item: (
+            item["persentase_kapasitas"] is None,
+            -(item["persentase_kapasitas"] or 0),
+            item["nama"].lower(),
+        )
+    )
     return result
 
 
@@ -361,9 +436,12 @@ def create_monitoring_report(
     waktu_monitoring: Optional[str] = Form(None),
     foto: Optional[UploadFile] = File(None),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_petugas_tps),
+    current_user: User = Depends(require_petugas_tps_writer),
 ):
-    """Create a new TPS monitoring report (Petugas TPS only)"""
+    """Create a new TPS monitoring report (Petugas TPS only).
+
+    Driver Pengangkut Sampah bersifat baca-saja dan akan ditolak dengan 403.
+    """
     if not math.isfinite(volume_aktual_m3) or volume_aktual_m3 < 0:
         raise HTTPException(status_code=422, detail="Volume aktual harus bernilai positif atau nol")
     if not math.isfinite(persentase_kapasitas) or not 0 <= persentase_kapasitas <= 100:
@@ -594,7 +672,7 @@ def get_tps_info(
     tps = db.query(TPS).filter(TPS.id == tps_id).first()
     if not tps:
         raise HTTPException(status_code=404, detail="TPS tidak ditemukan")
-    if current_user.role == "petugas_tps":
+    if current_user.role in ("petugas_tps", "driver_pengangkut"):
         assignment = db.query(PetugasTPSAssignment.id).filter(
             PetugasTPSAssignment.user_id == current_user.id,
             PetugasTPSAssignment.tps_id == tps_id,
