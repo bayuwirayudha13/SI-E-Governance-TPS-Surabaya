@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { IconMapPin } from './common/AppIcons';
 import { fetchPublicTps } from '../api/tps';
 
 // Stable module-level constants
@@ -287,43 +286,6 @@ export default function HeroMap({ onOpenTpsModal, onOpenDetail, onOpenReport }) 
         className="hero-osm-map-canvas"
         style={{ width: '100%', height: '480px', position: 'relative', zIndex: 1 }}
       />
-
-      {/* Bottom Bar: Quick Info & Modal Trigger */}
-      <div
-        style={{
-          padding: '12px 18px',
-          background: 'rgba(7, 24, 16, 0.95)',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          fontSize: '0.82rem',
-          borderTop: '1px solid rgba(255,255,255,0.12)',
-          position: 'relative',
-          zIndex: 5
-        }}
-      >
-        <span style={{ color: 'rgba(255,255,255,0.85)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <IconMapPin size={15} />
-          <span>Menampilkan <strong>{tpsData.length} Titik TPA/TPS</strong> di Surabaya via OpenStreetMap</span>
-        </span>
-        <button
-          type="button"
-          onClick={onOpenTpsModal}
-          style={{
-            color: '#4ade80',
-            fontWeight: 700,
-            display: 'flex',
-            alignItems: 'center',
-            gap: '5px',
-            background: 'none',
-            border: 'none',
-            cursor: 'pointer'
-          }}
-        >
-          <span>Buka Direktori Lengkap</span>
-          <span>&rarr;</span>
-        </button>
-      </div>
     </div>
   );
 }
