@@ -110,7 +110,11 @@ export default function App() {
         setCurrentPage("admin");
         window.location.hash =
           user.role === "superadmin" ? "superadmin" : "admin";
-      } else if (user.role === "petugas_kelurahan" || user.role === "petugas_tps") {
+      } else if (
+        user.role === "petugas_kelurahan" ||
+        user.role === "petugas_tps" ||
+        user.role === "driver_pengangkut"
+      ) {
         setCurrentPage("petugas-tps");
         window.location.hash = "petugas-tps";
       } else if (user.role === "petugas_pengangkut") {
@@ -144,7 +148,12 @@ export default function App() {
         hash === "#dasbor-tps"
       ) {
         const user = authService.getCurrentUser();
-        if (!user || !["petugas_tps", "petugas_kelurahan"].includes(user.role)) {
+        if (
+          !user ||
+          !["petugas_tps", "petugas_kelurahan", "driver_pengangkut"].includes(
+            user.role,
+          )
+        ) {
           setCurrentPage("auth");
           window.location.hash = "auth";
           return;
@@ -229,7 +238,11 @@ export default function App() {
     } else if (user.role === "admin") {
       setCurrentPage("admin");
       window.location.hash = "admin";
-    } else if (user.role === "petugas_kelurahan" || user.role === "petugas_tps") {
+    } else if (
+      user.role === "petugas_kelurahan" ||
+      user.role === "petugas_tps" ||
+      user.role === "driver_pengangkut"
+    ) {
       setCurrentPage("petugas-tps");
       window.location.hash = "petugas-tps";
     } else if (user.role === "petugas_pengangkut") {
@@ -313,7 +326,13 @@ export default function App() {
   if (currentPage === "petugas-tps") {
     return (
       <ProtectedRoute
-        allowedRoles={["petugas_kelurahan", "petugas_tps", "admin", "superadmin"]}
+        allowedRoles={[
+          "petugas_kelurahan",
+          "petugas_tps",
+          "driver_pengangkut",
+          "admin",
+          "superadmin",
+        ]}
       >
         <PetugasTpsPanel onLogout={handleLogout} currentUser={currentUser} />
       </ProtectedRoute>

@@ -157,7 +157,7 @@ export default function Navbar({
                 onClick={() => {
                   if (currentUser.role === 'admin' || currentUser.role === 'superadmin') window.location.hash = '#admin';
                   else if (currentUser.role === 'driver' || currentUser.role === 'petugas' || currentUser.role === 'petugas_pengangkut') window.location.hash = '#petugas';
-                  else if (currentUser.role === 'petugas_kelurahan') window.location.hash = '#petugas-tps';
+                  else if (currentUser.role === 'petugas_kelurahan' || currentUser.role === 'petugas_tps' || currentUser.role === 'driver_pengangkut') window.location.hash = '#petugas-tps';
                   else window.location.hash = '#warga';
                 }}
                 title={currentUser.nama_lengkap || currentUser.nama || 'Profil Akun'}
@@ -172,6 +172,10 @@ export default function Navbar({
                     ? 'Petugas Driver / Pengangkut'
                     : currentUser.role === 'petugas_kelurahan'
                     ? 'Petugas Kelurahan'
+                    : currentUser.role === 'petugas_tps'
+                    ? 'Petugas TPS'
+                    : currentUser.role === 'driver_pengangkut'
+                    ? 'Driver Pengangkut Sampah'
                     : 'Portal Warga'}
                 </span>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" className="user-desktop-arrow">
