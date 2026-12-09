@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from "react";
 import { api, authService, API_BASE_URL } from "../api/client";
 import logoSipetasanImg from "../assets/images/logo_sipetasan.png";
+import AlamatInput from "./common/AlamatInput";
+import { gabungAlamat, pecahAlamat, MAKS_ALAMAT } from "../utils/alamat";
 
 const DEFAULT_KECAMATAN = [
   "Asemrowo",
@@ -74,6 +76,11 @@ export default function AuthPage({
   const [fullName, setFullName] = useState("");
   const [noKK, setNoKK] = useState("");
   const [alamatRumah, setAlamatRumah] = useState("");
+  const [rt, setRt] = useState("");
+  const [rw, setRw] = useState("");
+  const [patokan, setPatokan] = useState("");
+  const [alamatKecamatanInfo, setAlamatKecamatanInfo] = useState("");
+  const [alamatKelurahanInfo, setAlamatKelurahanInfo] = useState("");
   const [kecamatan, setKecamatan] = useState("");
   const [kelurahan, setKelurahan] = useState("");
   const [kecamatanList, setKecamatanList] = useState(DEFAULT_KECAMATAN);
@@ -226,15 +233,54 @@ export default function AuthPage({
     setKecamatan(nama);
     setKecamatanSearch(""); // Reset search agar dropdown bersih saat dibuka lagi
     setShowKecamatanDropdown(false);
+    setAlamatKecamatanInfo("");
+    setAlamatKelurahanInfo("");
     // reset kelurahan karena ganti kecamatan
     setKelurahan("");
     setKelurahanSearch("");
+  };
+
+  // Warga memilih salah satu saran alamat: isi alamat + kecamatan + kelurahan
+  const handlePilihSaranAlamat = (jalan) => {
+    // Kalau RT/RW/patokan sudah diketik manual di kolom alamat, pindahkan ke
+    // kolom terpisah supaya tidak hilang saat alamat diganti saran.
+    const alamatLama = pecahAlamat(alamatRumah);
+    if (!rt && alamatLama.rt) setRt(alamatLama.rt);
+    if (!rw && alamatLama.rw) setRw(alamatLama.rw);
+    if (!patokan && alamatLama.patokan) setPatokan(alamatLama.patokan);
+
+    setAlamatRumah((jalan?.alamat || jalan?.nama || "").trim());
+
+    // Samakan ejaan kecamatan dengan data wilayah di database bila ada.
+    const kecamatanSaran = (jalan?.kecamatan || "").trim();
+    const kecamatanCocok = kecamatanSaran
+      ? kecamatanList.find(
+          (item) =>
+            item.nama.toLowerCase() === kecamatanSaran.toLowerCase(),
+        )
+      : null;
+    const namaKecamatan = kecamatanCocok?.nama || kecamatanSaran;
+
+    if (namaKecamatan && namaKecamatan !== kecamatan) {
+      handleSelectKecamatan(namaKecamatan);
+    }
+
+    const namaKelurahan = (jalan?.kelurahan || "").trim();
+    if (namaKelurahan) {
+      setKelurahan(namaKelurahan);
+      setKelurahanSearch("");
+      setShowKelurahanDropdown(false);
+    }
+
+    setAlamatKecamatanInfo(namaKecamatan);
+    setAlamatKelurahanInfo(namaKelurahan);
   };
 
   const handleSelectKelurahan = (nama) => {
     setKelurahan(nama);
     setKelurahanSearch(""); // Reset search
     setShowKelurahanDropdown(false);
+    setAlamatKelurahanInfo("");
   };
 
   // =========================================================
@@ -317,6 +363,14 @@ export default function AuthPage({
   // =========================================================
   // LOGIN / REGISTER SUBMIT
   // =========================================================
+  // Alamat lengkap (dengan RT/RW + patokan) yang akan disimpan.
+  const pratinjauAlamat = gabungAlamat({
+    alamat: alamatRumah,
+    rt,
+    rw,
+    patokan,
+  });
+
   const handleSubmit = async (e) => {
     e.preventDefault();
 
@@ -402,6 +456,22 @@ export default function AuthPage({
       return;
     }
 
+    if ((rt && !rw) || (!rt && rw)) {
+      setErrorMessage(
+        "RT dan RW harus diisi bersamaan, atau kosongkan keduanya",
+      );
+      setIsLoading(false);
+      return;
+    }
+
+    if (pratinjauAlamat.length > MAKS_ALAMAT) {
+      setErrorMessage(
+        `Alamat terlalu panjang (${pratinjauAlamat.length}/${MAKS_ALAMAT} karakter). Ringkas patokan atau nama jalannya.`,
+      );
+      setIsLoading(false);
+      return;
+    }
+
     if (!kecamatan.trim()) {
       setErrorMessage("Kecamatan wajib dipilih");
       setIsLoading(false);
@@ -429,7 +499,7 @@ export default function AuthPage({
           email: email.trim(),
           password,
           full_name: fullName.trim(),
-          alamat_rumah: alamatRumah.trim(),
+          alamat_rumah: pratinjauAlamat,
           kecamatan: kecamatan.trim(),
           kelurahan: kelurahan.trim(),
         }),
@@ -1509,16 +1579,95 @@ export default function AuthPage({
                     <label className="form-label" htmlFor="alamatRumah">
                       Alamat Rumah <span className="required-star">*</span>
                     </label>
-                    <input
+
+                    <AlamatInput
                       id="alamatRumah"
-                      type="text"
-                      required
-                      placeholder="contoh: Jl. Melati No. 12 RT 01/RW 02"
                       value={alamatRumah}
-                      onChange={(e) => setAlamatRumah(e.target.value)}
+                      onChange={setAlamatRumah}
+                      onSelect={handlePilihSaranAlamat}
+                      kecamatan={kecamatan}
+                      required
+                      placeholder="contoh: Jl. Melati No. 12"
+                    />
+
+                    {alamatKecamatanInfo ? (
+                      <div className="form-helper-text alamat-helper-aktif">
+                        {alamatKelurahanInfo
+                          ? `Kecamatan ${alamatKecamatanInfo} dan kelurahan ${alamatKelurahanInfo} otomatis terisi dari saran alamat. Silakan cek kembali.`
+                          : `Kecamatan ${alamatKecamatanInfo} otomatis terisi dari saran alamat. Silakan pilih kelurahan.`}
+                      </div>
+                    ) : (
+                      <div className="form-helper-text">
+                        Ketik nama jalan di Surabaya untuk melihat saran, lalu
+                        lengkapi nomor rumah, RT/RW, dan patokan di bawah.
+                      </div>
+                    )}
+                  </div>
+
+                  {/* RT / RW */}
+                  <div className="form-group">
+                    <label className="form-label">
+                      RT / RW <span className="label-opsional">(opsional)</span>
+                    </label>
+
+                    <div className="form-row-2">
+                      <input
+                        type="text"
+                        className="form-input"
+                        placeholder="RT, contoh: 03"
+                        inputMode="numeric"
+                        maxLength={3}
+                        value={rt}
+                        onChange={(e) =>
+                          setRt(e.target.value.replace(/\D/g, ""))
+                        }
+                        aria-label="RT"
+                      />
+                      <input
+                        type="text"
+                        className="form-input"
+                        placeholder="RW, contoh: 05"
+                        inputMode="numeric"
+                        maxLength={3}
+                        value={rw}
+                        onChange={(e) =>
+                          setRw(e.target.value.replace(/\D/g, ""))
+                        }
+                        aria-label="RW"
+                      />
+                    </div>
+
+                    <div className="form-helper-text">
+                      Isi keduanya jika tahu — memudahkan petugas menemukan
+                      rumah Anda.
+                    </div>
+                  </div>
+
+                  {/* PATOKAN */}
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="patokanAlamat">
+                      Patokan <span className="label-opsional">(opsional)</span>
+                    </label>
+
+                    <input
+                      id="patokanAlamat"
+                      type="text"
                       className="form-input"
+                      placeholder="contoh: depan masjid, pagar hijau"
+                      maxLength={80}
+                      value={patokan}
+                      onChange={(e) => setPatokan(e.target.value)}
                     />
                   </div>
+
+                  {alamatRumah.trim() && pratinjauAlamat && (
+                    <div className="alamat-pratinjau">
+                      <span className="alamat-pratinjau-label">
+                        Alamat lengkap
+                      </span>
+                      <strong>{pratinjauAlamat}</strong>
+                    </div>
+                  )}
 
                   {/* KECAMATAN (Searchable Dropdown) */}
                   <div

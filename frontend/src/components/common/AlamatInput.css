@@ -1,0 +1,194 @@
+/* =========================================================
+   INPUT ALAMAT + SARAN JALAN SURABAYA
+   Dipakai di halaman daftar warga (AuthPage).
+   ========================================================= */
+
+.alamat-input-wrap {
+  position: relative;
+}
+
+.alamat-input-field {
+  padding-right: 14px;
+}
+
+/* ---------- Dropdown saran ---------- */
+.alamat-suggest {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 60;
+  background: #ffffff;
+  border: 1px solid #dbe4ee;
+  border-radius: 12px;
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.18);
+  overflow: hidden;
+  animation: alamat-suggest-muncul 0.14s ease-out;
+}
+
+@keyframes alamat-suggest-muncul {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.alamat-suggest-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px 7px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #94a3b8;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.alamat-suggest-scope {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  color: #15803d;
+  font-size: 0.66rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.alamat-suggest-scroll {
+  max-height: 246px;
+  overflow-y: auto;
+  padding: 6px;
+  overscroll-behavior: contain;
+}
+
+.alamat-suggest-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.alamat-suggest-item[data-active="true"] {
+  background: #f0fdf4;
+}
+
+.alamat-suggest-pin {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin-top: 1px;
+  border-radius: 8px;
+  background: #ecfdf5;
+  color: #15803d;
+}
+
+.alamat-suggest-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.alamat-suggest-name {
+  font-size: 0.89rem;
+  font-weight: 600;
+  color: #0f172a;
+  line-height: 1.3;
+}
+
+.alamat-suggest-area {
+  font-size: 0.74rem;
+  color: #64748b;
+}
+
+.alamat-suggest-mark {
+  padding: 0 1px;
+  border-radius: 3px;
+  background: #bbf7d0;
+  color: #14532d;
+  font-weight: 700;
+}
+
+.alamat-suggest-empty {
+  padding: 10px 10px 12px;
+  font-size: 0.8rem;
+  line-height: 1.55;
+  color: #64748b;
+}
+
+.alamat-suggest-empty em {
+  color: #334155;
+  font-style: normal;
+  font-weight: 600;
+}
+
+/* ---------- Status memuat saran online ---------- */
+.alamat-suggest-loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px 10px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.alamat-suggest-spinner {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  border: 2px solid #d1fae5;
+  border-top-color: #15803d;
+  border-radius: 50%;
+  animation: alamat-suggest-putar 0.7s linear infinite;
+}
+
+@keyframes alamat-suggest-putar {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.alamat-suggest-footer a {
+  color: #15803d;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.alamat-suggest-footer a:hover {
+  text-decoration: underline;
+}
+
+.alamat-suggest-footer {
+  padding: 8px 12px 9px;
+  border-top: 1px solid #f1f5f9;
+  background: #f8fafc;
+  font-size: 0.7rem;
+  line-height: 1.5;
+  color: #94a3b8;
+}
+
+/* Info kecil saat kecamatan terisi otomatis dari saran alamat */
+.form-helper-text.alamat-helper-aktif {
+  color: #15803d;
+  font-weight: 600;
+}

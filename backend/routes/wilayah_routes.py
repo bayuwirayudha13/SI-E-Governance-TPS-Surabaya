@@ -10,6 +10,10 @@ from services.wilayah_service import (
     get_kecamatan_by_id,
     get_wilayah_kota_list,
 )
+from services.alamat_service import (
+    cari_alamat_online,
+    tersedia as alamat_online_tersedia,
+)
 
 router = APIRouter(prefix="/wilayah", tags=["Wilayah"])
 
@@ -48,3 +52,31 @@ def detail_kecamatan(kecamatan_id: int, db: Session = Depends(get_db)):
 def list_wilayah_kota(db: Session = Depends(get_db)):
     """List wilayah kota (Surabaya Pusat, dll) untuk filter"""
     return get_wilayah_kota_list(db)
+
+
+@router.get("/alamat/suggest")
+def suggest_alamat(
+    q: str = Query(
+        ...,
+        min_length=3,
+        description="Kata kunci nama jalan / alamat di Surabaya",
+    ),
+    kecamatan: Optional[str] = Query(
+        None,
+        description="Prioritaskan hasil di kecamatan ini (opsional)",
+    ),
+    limit: int = Query(8, ge=1, le=10),
+):
+    """Saran alamat (autocomplete) via Geoapify.
+
+    Selalu mengembalikan 200. Jika API key belum diisi / kuota habis /
+    internet mati, ``items`` kosong dan frontend memakai saran lokal.
+    """
+    items = cari_alamat_online(q, kecamatan=kecamatan, limit=limit)
+    return {
+        "items": items,
+        "meta": {
+            "sumber": "geoapify",
+            "online_tersedia": alamat_online_tersedia(),
+        },
+    }
