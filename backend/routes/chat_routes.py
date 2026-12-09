@@ -7,6 +7,12 @@ from models.warga import Warga
 from models.users import User
 from schemas.chat import MessageCreate, MessageResponse, ConversationResponse
 from services.chat_auth import get_chat_user, require_warga, require_admin_chat
+from services.chat_service import (
+    broadcast_messages,
+    create_bot_reply,
+    save_message,
+    serialize_message,
+)
 from core.timezone import get_wib_now
 from datetime import datetime
 
@@ -61,7 +67,7 @@ def get_my_conversation(
     
     conv = db.query(ChatConversation).filter(
         ChatConversation.warga_id == warga_id
-    ).first()
+    ).order_by(desc(ChatConversation.updated_at)).first()
     
     if not conv:
         raise HTTPException(status_code=404, detail="Percakapan tidak ditemukan")
@@ -113,7 +119,42 @@ def get_conversation_messages(
         for m in messages
     ]
 
-# ==================== ADMIN ENDPOINTS ====================
+
+@router.post("/conversations/{conversation_id}/messages", tags=["Chat Warga"])
+async def send_warga_message(
+    conversation_id: int,
+    message: MessageCreate,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_warga)
+):
+    """Kirim pesan warga lewat HTTP.
+
+    Endpoint ini menjadi cadangan yang andal ketika WebSocket sedang
+    terputus. Pesan tetap disimpan ke database lalu disiarkan ke klien
+    realtime yang terhubung (jika ada).
+    """
+    conv = db.query(ChatConversation).filter(
+        ChatConversation.id == conversation_id,
+        ChatConversation.warga_id == current_user["id"]
+    ).first()
+
+    if not conv:
+        raise HTTPException(status_code=403, detail="Akses ditolak")
+
+    # Warga boleh melanjutkan percakapan yang pernah ditutup admin.
+    if conv.status != "open":
+        conv.status = "open"
+
+    saved = save_message(db, conv, current_user, message.message)
+    bot_reply = create_bot_reply(db, conv, message.message)
+
+    await broadcast_messages(conversation_id, [saved, bot_reply])
+
+    return {
+        "message": serialize_message(saved),
+        "bot_replies": [serialize_message(bot_reply)] if bot_reply else [],
+    }
+
 
 @router.get("/admin/conversations", tags=["Chat Admin"])
 def list_conversations(
@@ -282,7 +323,7 @@ def get_greeting_template(
 
 
 @router.post("/admin/conversations/{conversation_id}/messages", tags=["Chat Admin"])
-def send_admin_message(
+async def send_admin_message(
     conversation_id: int,
     message: MessageCreate,
     db: Session = Depends(get_db),
@@ -292,40 +333,17 @@ def send_admin_message(
     conv = db.query(ChatConversation).filter(
         ChatConversation.id == conversation_id
     ).first()
-    
+
     if not conv:
         raise HTTPException(status_code=404, detail="Percakapan tidak ditemukan")
-    
+
     # Get admin details
     admin = db.query(User).filter(User.email == current_user["email"]).first()
     if not admin:
         raise HTTPException(status_code=404, detail="User tidak ditemukan")
-    
-    # Save message
-    new_message = ChatMessage(
-        conversation_id=conversation_id,
-        sender_id=admin.id,
-        sender_role=current_user["role"],
-        sender_name=admin.nama_lengkap,
-        message=message.message.strip(),
-        timestamp=get_wib_now()
-    )
-    db.add(new_message)
-    conv.updated_at = get_wib_now()
-    
-    # Mark first response as sent
-    if not conv.first_admin_response_sent:
-        conv.first_admin_response_sent = True
-    
-    db.commit()
-    db.refresh(new_message)
-    
-    return {
-        "id": new_message.id,
-        "conversation_id": new_message.conversation_id,
-        "sender_id": new_message.sender_id,
-        "sender_role": new_message.sender_role,
-        "sender_name": new_message.sender_name,
-        "message": new_message.message,
-        "timestamp": new_message.timestamp
-    }
+
+    saved = save_message(db, conv, current_user, message.message)
+
+    await broadcast_messages(conversation_id, [saved])
+
+    return serialize_message(saved)

@@ -11,9 +11,11 @@ export default function WargaChat() {
   const [error, setError] = useState(null);
   const [wsStatus, setWsStatus] = useState("connecting");
   const [sending, setSending] = useState(false);
+  const [connectionAttempts, setConnectionAttempts] = useState(0);
 
   const ws = useRef(null);
   const messagesEndRef = useRef(null);
+  const pingIntervalRef = useRef(null);
   const currentUser = authService.getCurrentUser();
 
   // Load conversation and history
@@ -52,42 +54,89 @@ export default function WargaChat() {
     if (!conversation) return;
     let isMounted = true;
     let reconnectTimer = null;
+    let attempt = 0;
+
+    const stopHeartbeat = () => {
+      if (pingIntervalRef.current) {
+        clearInterval(pingIntervalRef.current);
+        pingIntervalRef.current = null;
+      }
+    };
+
+    const startHeartbeat = () => {
+      stopHeartbeat();
+      pingIntervalRef.current = setInterval(() => {
+        if (ws.current && ws.current.readyState === WebSocket.OPEN) {
+          try {
+            ws.current.send(JSON.stringify({ type: "ping" }));
+          } catch (e) {
+            console.warn("Heartbeat error", e);
+          }
+        }
+      }, 25000);
+    };
 
     const connectWs = () => {
       if (!isMounted) return;
       const token = authService.getToken();
-      // const token = sessionStorage.getItem('access_token') || localStorage.getItem('access_token');
       if (!token) {
         setError("Sesi login telah berakhir. Silakan login ulang.");
+        setWsStatus("disconnected");
         return;
       }
 
-      const wsBaseUrl = API_BASE_URL.replace(/^http/i, "ws");
-      const wsUrl = `${wsBaseUrl}/ws/chat/${conversation.id}?token=${token}`;
+      setWsStatus("connecting");
+
+      // Gunakan origin halaman saat ini untuk WebSocket jika API_BASE_URL lokal
+      let wsBaseUrl;
+      try {
+        const parsed = new URL(API_BASE_URL, window.location.href);
+        const protocol = parsed.protocol === "https:" ? "wss:" : "ws:";
+        wsBaseUrl = `${protocol}//${parsed.host}`;
+      } catch {
+        wsBaseUrl = window.location.origin.replace(/^http/i, "ws");
+      }
+
+      const wsUrl = `${wsBaseUrl}/ws/chat/${conversation.id}?token=${encodeURIComponent(token)}`;
 
       try {
-        ws.current = new WebSocket(wsUrl);
+        if (ws.current) {
+          ws.current.onopen = null;
+          ws.current.onclose = null;
+          ws.current.onerror = null;
+          ws.current.onmessage = null;
+          ws.current.close();
+        }
 
-        ws.current.onopen = () => {
+        const socket = new WebSocket(wsUrl);
+        ws.current = socket;
+
+        socket.onopen = () => {
           if (!isMounted) return;
-          console.log("WebSocket connected");
+          console.log("Warga WebSocket connected");
+          attempt = 0;
+          setConnectionAttempts(0);
           setWsStatus("connected");
           setError(null);
+          startHeartbeat();
         };
 
-        ws.current.onmessage = (event) => {
+        socket.onmessage = (event) => {
           if (!isMounted) return;
           try {
             const data = JSON.parse(event.data);
 
+            if (data.type === "pong") {
+              return;
+            }
+
             if (data.type === "message") {
               setMessages((prev) => {
-                // Avoid duplicates
                 if (prev.find((m) => m.id === data.data.id)) return prev;
                 return [...prev, data.data];
               });
             } else if (data.type === "error") {
-              console.error("WebSocket error:", data.message);
+              console.error("WebSocket error message:", data.message);
               setError(data.message);
             }
           } catch (err) {
@@ -95,25 +144,35 @@ export default function WargaChat() {
           }
         };
 
-        ws.current.onerror = (err) => {
+        socket.onerror = (err) => {
           if (!isMounted) return;
-          console.error("WebSocket error:", err);
-          setWsStatus("error");
+          console.warn("Warga WebSocket error event", err);
         };
 
-        ws.current.onclose = () => {
+        socket.onclose = (event) => {
           if (!isMounted) return;
-          console.log("WebSocket closed");
+          stopHeartbeat();
+          console.log("Warga WebSocket closed", event.code, event.reason);
           setWsStatus("disconnected");
-          // Auto-reconnect after 3 seconds if still mounted
+
+          // Jangan reconnect jika ditolak karena auth
+          if (event.code === 1008) {
+            setError(event.reason || "Akses chat ditolak. Silakan login ulang.");
+            return;
+          }
+
+          attempt += 1;
+          setConnectionAttempts(attempt);
+          const delay = Math.min(1000 * Math.pow(1.5, attempt), 10000);
           reconnectTimer = setTimeout(() => {
             if (isMounted) connectWs();
-          }, 3000);
+          }, delay);
         };
       } catch (err) {
         if (!isMounted) return;
         console.error("WebSocket create error:", err);
-        setError("Gagal membuat koneksi");
+        setWsStatus("error");
+        setError("Gagal membuat koneksi realtime. Percakapan tetap bisa menggunakan HTTP.");
       }
     };
 
@@ -121,7 +180,8 @@ export default function WargaChat() {
 
     // Listen for token refresh events
     const handleTokenRefresh = () => {
-      console.log("Token refreshed, reconnecting WebSocket...");
+      console.log("Token refreshed, reconnecting Warga WebSocket...");
+      attempt = 0;
       if (ws.current) {
         ws.current.close();
       }
@@ -132,6 +192,7 @@ export default function WargaChat() {
 
     return () => {
       isMounted = false;
+      stopHeartbeat();
       if (reconnectTimer) clearTimeout(reconnectTimer);
       window.removeEventListener("auth:refreshed", handleTokenRefresh);
       if (ws.current) {
@@ -139,26 +200,68 @@ export default function WargaChat() {
         ws.current.close();
       }
     };
-  }, [conversation]);
+  }, [conversation?.id]);
 
   // Auto-scroll to latest message
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  const sendMessageText = (text) => {
-    if (!text || wsStatus !== "connected" || sending) return;
+  const sendMessageText = async (text) => {
+    const cleanText = (text || "").trim();
+    if (!cleanText || sending || !conversation) return;
+
+    setSending(true);
+    setError(null);
+
+    // Coba kirim via WebSocket dulu jika terhubung
+    if (ws.current && ws.current.readyState === WebSocket.OPEN) {
+      try {
+        ws.current.send(
+          JSON.stringify({
+            type: "message",
+            message: cleanText,
+          })
+        );
+        setMessageText("");
+        setSending(false);
+        return;
+      } catch (wsErr) {
+        console.warn("Kirim WS gagal, beralih ke HTTP fallback", wsErr);
+      }
+    }
+
+    // Fallback REST HTTP jika WS sedang terputus / reconnecting
     try {
-      setSending(true);
-      const msg = {
-        type: "message",
-        message: text.trim(),
-      };
-      ws.current.send(JSON.stringify(msg));
+      const res = await api.post(
+        `/api/chat/conversations/${conversation.id}/messages`,
+        { message: cleanText }
+      );
+
+      const newMsg = res.data?.message;
+      const botReplies = res.data?.bot_replies || [];
+
+      setMessages((prev) => {
+        let updated = [...prev];
+        if (newMsg && !updated.find((m) => m.id === newMsg.id)) {
+          updated.push(newMsg);
+        }
+        botReplies.forEach((b) => {
+          if (b && !updated.find((m) => m.id === b.id)) {
+            updated.push(b);
+          }
+        });
+        return updated;
+      });
+
       setMessageText("");
     } catch (err) {
-      console.error("Send message error:", err);
-      setError("Gagal mengirim pesan");
+      console.error("Send message HTTP fallback error:", err);
+      setError(
+        err.response?.data?.detail ||
+          err.response?.data?.message ||
+          "Gagal mengirim pesan"
+      );
     } finally {
       setSending(false);
     }
@@ -332,13 +435,13 @@ export default function WargaChat() {
             placeholder="Ketik pesan..."
             value={messageText}
             onChange={(e) => setMessageText(e.target.value)}
-            disabled={wsStatus !== "connected" || sending}
+            disabled={sending}
           />
           <button
             type="submit"
             className="warga-chat-send-btn"
             disabled={
-              !messageText.trim() || wsStatus !== "connected" || sending
+              !messageText.trim() || sending
             }
           >
             {sending ? <IconClock size={16} /> : <IconSend size={16} />}

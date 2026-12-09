@@ -27,6 +27,8 @@ export default function AdminChat() {
 
   const ws = useRef(null);
   const messagesEndRef = useRef(null);
+  const pingIntervalRef = useRef(null);
+  const connectionAttempts = useRef(0);
 
   const shortcuts = [
     {
@@ -208,29 +210,80 @@ export default function AdminChat() {
       return;
     }
 
+    let isMounted = true;
+    let attempt = 0;
+
+    const stopHeartbeat = () => {
+      if (pingIntervalRef.current) {
+        clearInterval(pingIntervalRef.current);
+        pingIntervalRef.current = null;
+      }
+    };
+
+    const startHeartbeat = () => {
+      stopHeartbeat();
+      pingIntervalRef.current = setInterval(() => {
+        if (ws.current && ws.current.readyState === WebSocket.OPEN) {
+          try {
+            ws.current.send(JSON.stringify({ type: "ping" }));
+          } catch (e) {
+            console.warn("Admin heartbeat error", e);
+          }
+        }
+      }, 25000);
+    };
+
     const connectWs = () => {
+      if (!isMounted) return;
       const token = authService.getToken();
-      // const token = sessionStorage.getItem('access_token') || localStorage.getItem('access_token');
       if (!token) {
         setError("Sesi login telah berakhir. Silakan login ulang.");
+        setWsStatus("disconnected");
         return;
       }
 
-      const wsBaseUrl = API_BASE_URL.replace(/^http/i, "ws");
-      const wsUrl = `${wsBaseUrl}/ws/chat/${selectedConv.id}?token=${token}`;
+      setWsStatus("connecting");
+
+      let wsBaseUrl;
+      try {
+        const parsed = new URL(API_BASE_URL, window.location.href);
+        const protocol = parsed.protocol === "https:" ? "wss:" : "ws:";
+        wsBaseUrl = `${protocol}//${parsed.host}`;
+      } catch {
+        wsBaseUrl = window.location.origin.replace(/^http/i, "ws");
+      }
+
+      const wsUrl = `${wsBaseUrl}/ws/chat/${selectedConv.id}?token=${encodeURIComponent(token)}`;
 
       try {
-        ws.current = new WebSocket(wsUrl);
+        if (ws.current) {
+          ws.current.onopen = null;
+          ws.current.onclose = null;
+          ws.current.onerror = null;
+          ws.current.onmessage = null;
+          ws.current.close();
+        }
 
-        ws.current.onopen = () => {
+        const socket = new WebSocket(wsUrl);
+        ws.current = socket;
+
+        socket.onopen = () => {
+          if (!isMounted) return;
           console.log("Admin WebSocket connected");
+          attempt = 0;
           setWsStatus("connected");
           setError(null);
+          startHeartbeat();
         };
 
-        ws.current.onmessage = (event) => {
+        socket.onmessage = (event) => {
+          if (!isMounted) return;
           try {
             const data = JSON.parse(event.data);
+
+            if (data.type === "pong") {
+              return;
+            }
 
             if (data.type === "message") {
               setMessages((prev) => {
@@ -270,19 +323,35 @@ export default function AdminChat() {
           }
         };
 
-        ws.current.onerror = (err) => {
-          console.error("WebSocket error:", err);
-          setWsStatus("error");
-          setError("Koneksi gagal");
+        socket.onerror = (err) => {
+          if (!isMounted) return;
+          console.warn("Admin WebSocket error event", err);
         };
 
-        ws.current.onclose = () => {
-          console.log("WebSocket closed");
+        socket.onclose = (event) => {
+          if (!isMounted) return;
+          stopHeartbeat();
+          console.log("Admin WebSocket closed", event.code, event.reason);
           setWsStatus("disconnected");
+
+          // Jangan reconnect jika ditolak karena auth
+          if (event.code === 1008) {
+            setError(event.reason || "Akses chat ditolak. Silakan login ulang.");
+            return;
+          }
+
+          attempt += 1;
+          connectionAttempts.current = attempt;
+          const delay = Math.min(1000 * Math.pow(1.5, attempt), 10000);
+          setTimeout(() => {
+            if (isMounted) connectWs();
+          }, delay);
         };
       } catch (err) {
+        if (!isMounted) return;
         console.error("WebSocket create error:", err);
-        setError("Gagal membuat koneksi");
+        setError("Gagal membuat koneksi realtime. Percakapan tetap bisa menggunakan HTTP.");
+        setWsStatus("error");
       }
     };
 
@@ -291,6 +360,8 @@ export default function AdminChat() {
     // Listen for token refresh events
     const handleTokenRefresh = () => {
       console.log("Token refreshed, reconnecting Admin WebSocket...");
+      attempt = 0;
+      connectionAttempts.current = 0;
       if (ws.current) {
         ws.current.close();
       }
@@ -300,12 +371,15 @@ export default function AdminChat() {
     window.addEventListener("auth:refreshed", handleTokenRefresh);
 
     return () => {
+      isMounted = false;
+      stopHeartbeat();
       window.removeEventListener("auth:refreshed", handleTokenRefresh);
       if (ws.current) {
+        ws.current.onclose = null;
         ws.current.close();
       }
     };
-  }, [selectedConv]);
+  }, [selectedConv?.id]);
 
   // Auto-scroll
   useEffect(() => {
@@ -320,24 +394,63 @@ export default function AdminChat() {
       return;
     }
 
-    if (wsStatus !== "connected") {
-      setError("Koneksi belum siap");
-      return;
+    const cleanText = messageText.trim();
+    setSending(true);
+    setError(null);
+
+    // Coba kirim via WebSocket dulu jika terhubung
+    if (ws.current && ws.current.readyState === WebSocket.OPEN) {
+      try {
+        ws.current.send(
+          JSON.stringify({
+            type: "message",
+            message: cleanText,
+          })
+        );
+        setMessageText("");
+        setGreetingTemplate(null);
+        setSending(false);
+        return;
+      } catch (wsErr) {
+        console.warn("Admin kirim WS gagal, beralih ke HTTP fallback", wsErr);
+      }
     }
 
+    // Fallback REST HTTP jika WS sedang terputus / reconnecting
     try {
-      setSending(true);
-      ws.current.send(
-        JSON.stringify({
-          type: "message",
-          message: messageText.trim(),
-        }),
+      const res = await api.post(
+        `/api/chat/admin/conversations/${selectedConv.id}/messages`,
+        { message: cleanText }
       );
+
+      const newMsg = res.data;
+
+      setMessages((prev) => {
+        if (prev.find((m) => m.id === newMsg.id)) return prev;
+        return [...prev, newMsg];
+      });
+
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === selectedConv.id
+            ? {
+                ...c,
+                last_message: newMsg.message,
+                last_message_time: newMsg.timestamp,
+              }
+            : c,
+        ),
+      );
+
       setMessageText("");
       setGreetingTemplate(null);
     } catch (err) {
-      console.error("Send error:", err);
-      setError("Gagal mengirim pesan");
+      console.error("Admin send message HTTP fallback error:", err);
+      setError(
+        err.response?.data?.detail ||
+          err.response?.data?.message ||
+          "Gagal mengirim pesan"
+      );
     } finally {
       setSending(false);
     }
@@ -346,24 +459,63 @@ export default function AdminChat() {
   const sendMessageFromTemplate = async () => {
     if (!editableTemplate.trim() || !selectedConv) return;
 
-    if (wsStatus !== "connected") {
-      setError("Koneksi belum siap");
-      return;
+    const cleanText = editableTemplate.trim();
+    setSending(true);
+    setError(null);
+
+    // Coba kirim via WebSocket dulu jika terhubung
+    if (ws.current && ws.current.readyState === WebSocket.OPEN) {
+      try {
+        ws.current.send(
+          JSON.stringify({
+            type: "message",
+            message: cleanText,
+          })
+        );
+        setGreetingTemplate(null);
+        setEditableTemplate("");
+        setSending(false);
+        return;
+      } catch (wsErr) {
+        console.warn("Admin template WS gagal, beralih ke HTTP fallback", wsErr);
+      }
     }
 
+    // Fallback REST HTTP
     try {
-      setSending(true);
-      ws.current.send(
-        JSON.stringify({
-          type: "message",
-          message: editableTemplate.trim(),
-        }),
+      const res = await api.post(
+        `/api/chat/admin/conversations/${selectedConv.id}/messages`,
+        { message: cleanText }
       );
+
+      const newMsg = res.data;
+
+      setMessages((prev) => {
+        if (prev.find((m) => m.id === newMsg.id)) return prev;
+        return [...prev, newMsg];
+      });
+
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === selectedConv.id
+            ? {
+                ...c,
+                last_message: newMsg.message,
+                last_message_time: newMsg.timestamp,
+              }
+            : c,
+        ),
+      );
+
       setGreetingTemplate(null);
       setEditableTemplate("");
     } catch (err) {
-      console.error("Send template error:", err);
-      setError("Gagal mengirim template");
+      console.error("Admin send template HTTP fallback error:", err);
+      setError(
+        err.response?.data?.detail ||
+          err.response?.data?.message ||
+          "Gagal mengirim template"
+      );
     } finally {
       setSending(false);
     }
@@ -629,7 +781,6 @@ export default function AdminChat() {
                     onClick={sendMessageFromTemplate}
                     disabled={
                       sending ||
-                      wsStatus !== "connected" ||
                       !editableTemplate.trim()
                     }
                   >
@@ -677,13 +828,13 @@ export default function AdminChat() {
                 placeholder="Ketik balasan... (ketik / untuk shortcut)"
                 value={messageText}
                 onChange={handleMessageChange}
-                disabled={wsStatus !== "connected" || sending}
+                disabled={sending}
               />
               <button
                 type="submit"
                 className="admin-chat-send-btn"
                 disabled={
-                  !messageText.trim() || wsStatus !== "connected" || sending
+                  !messageText.trim() || sending
                 }
               >
                 {sending ? <IconClock size={16} /> : <IconSend size={16} />}

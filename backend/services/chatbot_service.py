@@ -1,175 +1,439 @@
 from sqlalchemy.orm import Session
+from sqlalchemy import func, or_
+
 from models.jadwal import JadwalPengambilan
 from models.warga import Warga
 from models.users import User
 from models.chat import ChatConversation
+from core.timezone import get_wib_now
 import logging
 
 logger = logging.getLogger(__name__)
 
-def handle_bot_or_routing(db: Session, warga_id: int, message_text: str) -> str:
+HARI_INDONESIA = [
+    "Senin",
+    "Selasa",
+    "Rabu",
+    "Kamis",
+    "Jumat",
+    "Sabtu",
+    "Minggu",
+]
+
+BULAN_INDONESIA = [
+    "Januari",
+    "Februari",
+    "Maret",
+    "April",
+    "Mei",
+    "Juni",
+    "Juli",
+    "Agustus",
+    "September",
+    "Oktober",
+    "November",
+    "Desember",
+]
+
+PETUGAS_ROLES = (
+    "petugas",
+    "petugas_pengangkut",
+    "petugas_kelurahan",
+    "petugas_tps",
+)
+
+
+def get_today_hari(now=None) -> str:
+    """Nama hari hari ini menurut WIB (Senin..Minggu)."""
+    now = now or get_wib_now()
+    return HARI_INDONESIA[now.weekday()]
+
+
+def _tanggal_indonesia(now=None) -> str:
+    now = now or get_wib_now()
+    return f"{HARI_INDONESIA[now.weekday()]}, {now.day} {BULAN_INDONESIA[now.month - 1]} {now.year}"
+
+
+def _format_jadwal(jadwal: JadwalPengambilan) -> str:
+    mulai = jadwal.waktu_mulai.strftime("%H:%M") if jadwal.waktu_mulai else "-"
+    selesai = jadwal.waktu_selesai.strftime("%H:%M") if jadwal.waktu_selesai else "-"
+    lines = [f"- **{jadwal.hari}** ({mulai} - {selesai})", f"  Area: {jadwal.area}"]
+    if jadwal.petugas:
+        lines.append(f"  Petugas: {jadwal.petugas}")
+    return "\n".join(lines)
+
+
+def _cari_jadwal_wilayah(
+    db: Session, kecamatan: str = "", kelurahan: str = ""
+):
+    """Cari jadwal sesuai kecamatan/kelurahan warga.
+
+    Urutan pencarian:
+    1. Kecamatan + kelurahan persis.
+    2. Kelurahan saja.
+    3. Kolom area mengandung nama kelurahan.
+    4. Kecamatan saja.
     """
-    Menangani bot otomatis jadwal berdasarkan database & pengalihan keluhan wilayah.
-    Dilindungi dengan try-except agar tidak memutus koneksi WebSocket/DB.
-    """
+    if kecamatan and kelurahan:
+        hasil = (
+            db.query(JadwalPengambilan)
+            .filter(
+                func.lower(JadwalPengambilan.kecamatan) == kecamatan.lower(),
+                func.lower(JadwalPengambilan.kelurahan) == kelurahan.lower(),
+            )
+            .order_by(JadwalPengambilan.hari, JadwalPengambilan.waktu_mulai)
+            .all()
+        )
+        if hasil:
+            return hasil
+
+    if kelurahan:
+        hasil = (
+            db.query(JadwalPengambilan)
+            .filter(func.lower(JadwalPengambilan.kelurahan) == kelurahan.lower())
+            .order_by(JadwalPengambilan.hari, JadwalPengambilan.waktu_mulai)
+            .all()
+        )
+        if hasil:
+            return hasil
+
+        hasil = (
+            db.query(JadwalPengambilan)
+            .filter(func.lower(JadwalPengambilan.area).like(f"%{kelurahan.lower()}%"))
+            .order_by(JadwalPengambilan.hari, JadwalPengambilan.waktu_mulai)
+            .all()
+        )
+        if hasil:
+            return hasil
+
+    if kecamatan:
+        hasil = (
+            db.query(JadwalPengambilan)
+            .filter(func.lower(JadwalPengambilan.kecamatan) == kecamatan.lower())
+            .order_by(JadwalPengambilan.hari, JadwalPengambilan.waktu_mulai)
+            .all()
+        )
+        if hasil:
+            return hasil
+
+        hasil = (
+            db.query(JadwalPengambilan)
+            .filter(func.lower(JadwalPengambilan.area).like(f"%{kecamatan.lower()}%"))
+            .order_by(JadwalPengambilan.hari, JadwalPengambilan.waktu_mulai)
+            .all()
+        )
+        if hasil:
+            return hasil
+
+    return []
+
+
+def _label_wilayah(kecamatan: str, kelurahan: str) -> str:
+    parts = []
+    if kelurahan:
+        parts.append(f"Kel. {kelurahan}")
+    if kecamatan:
+        parts.append(f"Kec. {kecamatan}")
+    return ", ".join(parts) if parts else "wilayah Anda"
+
+
+def _reply_jadwal_hari_ini(db: Session, warga: Warga, warga_kecamatan: str, warga_kelurahan: str):
+    now = get_wib_now()
+    hari_ini = get_today_hari(now)
+    semua = _cari_jadwal_wilayah(db, warga_kecamatan, warga_kelurahan)
+    jadwal_hari_ini = [j for j in semua if (j.hari or "").strip().lower() == hari_ini.lower()]
+    wilayah = _label_wilayah(warga_kecamatan, warga_kelurahan)
+
+    if not jadwal_hari_ini:
+        pesan = (
+            f"**Jadwal Pengambilan Sampah Hari Ini**\n\n"
+            f"📅 {_tanggal_indonesia(now)}\n"
+            f"📍 {wilayah}\n\n"
+            f"Belum ada jadwal pengambilan sampah untuk wilayah Anda pada hari ini."
+        )
+        if semua:
+            pesan += "\n\nJadwal wilayah Anda pada hari lain:\n" + "\n".join(
+                _format_jadwal(j) for j in semua[:5]
+            )
+        pesan += (
+            "\n\nJika sampah Anda belum diangkut, silakan ketik **Belum Diangkut** "
+            "agar laporan diteruskan ke admin."
+        )
+        return pesan
+
+    lines = [
+        "**Jadwal Pengambilan Sampah Hari Ini**\n",
+        f"📅 {_tanggal_indonesia(now)}",
+        f"📍 {wilayah}\n",
+    ]
+    lines.extend(_format_jadwal(j) for j in jadwal_hari_ini)
+    lines.append(
+        "\n_Jika petugas belum datang sesuai jadwal, silakan ketik **Belum Diangkut** "
+        "agar laporan diteruskan ke admin._"
+    )
+    return "\n".join(lines)
+
+
+def _reply_jadwal_wilayah(db: Session, warga_kecamatan: str, warga_kelurahan: str):
+    semua = _cari_jadwal_wilayah(db, warga_kecamatan, warga_kelurahan)
+    wilayah = _label_wilayah(warga_kecamatan, warga_kelurahan)
+
+    if not semua:
+        return (
+            f"Belum ada data jadwal pengambilan sampah untuk {wilayah}. "
+            "Silakan ketik **Chat ke Admin** agar admin membantu mengecek wilayah Anda."
+        )
+
+    lines = ["**Jadwal Petugas di Wilayah Anda**\n", f"📍 {wilayah}\n"]
+    lines.extend(_format_jadwal(j) for j in semua)
+    lines.append("\n_Jika ada kendala, silakan ketik **Chat ke Admin**._")
+    return "\n".join(lines)
+
+
+def _assign_petugas_untuk_conversation(
+    db: Session,
+    conversation: ChatConversation,
+    warga_kecamatan: str,
+    warga_kelurahan: str,
+    conversation_type: str,
+) -> dict:
+    """Assign petugas wilayah ke percakapan dan kembalikan info petugas."""
     try:
-        text_lower = message_text.lower().strip()
-        
-        # Ambil data warga
-        warga = db.query(Warga).filter(Warga.id == warga_id).first()
-        warga_kelurahan = warga.kelurahan if warga and warga.kelurahan else ""
-        warga_kecamatan = warga.kecamatan if warga and warga.kecamatan else ""
-        
-        # 1. Cek pertanyaan Jadwal (explicit jadwal request)
-        if any(keyword in text_lower for keyword in ["jadwal", "jam berapa", "hari apa"]) and \
-           any(keyword in text_lower for keyword in ["pengambilan", "petugas", "sampah"]):
-            matched_jadwal = []
-            if warga_kelurahan:
-                matched_jadwal = db.query(JadwalPengambilan).filter(JadwalPengambilan.area.like(f"%{warga_kelurahan}%")).all()
-                
-            if not matched_jadwal:
-                matched_jadwal = db.query(JadwalPengambilan).limit(5).all()
-                
-            if matched_jadwal:
-                response_lines = ["**Bot Jadwal Pengambilan Sampah**:\n"]
-                if warga_kelurahan:
-                    response_lines.append(f"📍 Jadwal untuk wilayah Anda ({warga_kelurahan}):\n")
-                else:
-                    response_lines.append("📍 Jadwal pengambilan aktif:\n")
-                    
-                for j in matched_jadwal:
-                    waktu_mulai_str = str(j.waktu_mulai)[:5] if j.waktu_mulai else ""
-                    waktu_selesai_str = str(j.waktu_selesai)[:5] if j.waktu_selesai else ""
-                    response_lines.append(f"- **{j.hari}** ({waktu_mulai_str} - {waktu_selesai_str})\n  Area: {j.area}\n  Petugas: {j.petugas}")
-                
-                response_lines.append("\n_Jika ada kendala khusus di luar jadwal ini, silakan ketik pesan Anda dan akan diteruskan ke Admin/Petugas kelurahan._")
-                return "\n".join(response_lines)
-            else:
-                return "Maaf, belum ada data jadwal pengambilan sampah yang terdaftar untuk saat ini. Silakan hubungi Admin."
+        if conversation_type != "general":
+            conversation.conversation_type = conversation_type
 
-        # 2. Cek pertanyaan Wilayah / Petugas Lokasi
-        if any(keyword in text_lower for keyword in ["wilayah", "kapan petugas"]) and \
-           not any(keyword in text_lower for keyword in ["belum", "menumpuk", "rusak", "keluhan"]):
-            matched_jadwal = []
-            if warga_kelurahan:
-                matched_jadwal = db.query(JadwalPengambilan).filter(JadwalPengambilan.area.like(f"%{warga_kelurahan}%")).all()
-                
-            if not matched_jadwal:
-                matched_jadwal = db.query(JadwalPengambilan).limit(5).all()
-                
-            if matched_jadwal:
-                response_lines = ["**Jadwal Petugas di Wilayah Anda**:\n"]
-                response_lines.append(f"📍 Wilayah: {warga_kelurahan if warga_kelurahan else warga_kecamatan}\n")
-                    
-                for j in matched_jadwal:
-                    waktu_mulai_str = str(j.waktu_mulai)[:5] if j.waktu_mulai else ""
-                    waktu_selesai_str = str(j.waktu_selesai)[:5] if j.waktu_selesai else ""
-                    response_lines.append(f"- **{j.hari}** ({waktu_mulai_str} - {waktu_selesai_str})")
-                    if j.petugas:
-                        response_lines.append(f"  Petugas: {j.petugas}")
-                
-                response_lines.append("\n_Hubungi Petugas atau Admin jika ada kebutuhan khusus._")
-                return "\n".join(response_lines)
-            else:
-                return "Belum ada data petugas untuk wilayah Anda. Silakan hubungi Admin."
-
-        # 3. Cek keluhan (belum diangkut, menumpuk, rusak, bocor, bau)
-        if any(keyword in text_lower for keyword in ["belum diangkut", "menumpuk", "rusak", "bocor", "bau", "penuh"]):
-            assign_petugas_by_wilayah(db, warga_id, warga_kelurahan, warga_kecamatan, conversation_type="keluhan")
-            
-            return "**Laporan keluhan Anda telah dicatat**. Tim kami akan segera menindaklanjuti. Terima kasih."
-
-        # 4. Cek permintaan chat langsung / petugas
-        if any(keyword in text_lower for keyword in ["bicara", "langsung", "berbicara", "admin", "petugas", "tolong", "darurat"]):
-            assigned = assign_petugas_by_wilayah(db, warga_id, warga_kelurahan, warga_kecamatan, conversation_type="bicara_langsung")
-            
-            if assigned:
-                return f"Permintaan Anda telah dicatat dan **diteruskan ke {assigned['role_label']} {assigned['name']} ({assigned['wilayah']})**. Petugas akan segera merespons percakapan Anda. Terima kasih."
-            else:
-                return f"Permintaan Anda telah dicatat dan **diteruskan ke Admin**. Admin akan segera merespons. Terima kasih."
-
-        return None
-    except Exception as e:
-        logger.error(f"Error in chatbot service: {e}")
-        return "Halo! Ada yang bisa saya bantu terkait jadwal pengambilan sampah atau pelaporan wilayah?"
-
-
-def assign_petugas_by_wilayah(db: Session, warga_id: int, warga_kelurahan: str, warga_kecamatan: str, conversation_type: str = "general") -> dict:
-    """
-    Assign petugas berdasarkan wilayah warga.
-    Return dict dengan info petugas atau None jika tidak ada yang cocok.
-    """
-    try:
-        # Cari percakapan warga
-        conv = db.query(ChatConversation).filter(
-            ChatConversation.warga_id == warga_id,
-            ChatConversation.status == "open"
-        ).first()
-        
-        if not conv:
-            return None
-        
-        # Update conversation_type jika baru
-        if conv.conversation_type == "general" and conversation_type != "general":
-            conv.conversation_type = conversation_type
-        
-        # Skip jika sudah assigned
-        if conv.assigned_petugas_id:
-            petugas = db.query(User).filter(User.id == conv.assigned_petugas_id).first()
+        if conversation.assigned_petugas_id:
+            petugas = (
+                db.query(User)
+                .filter(User.id == conversation.assigned_petugas_id)
+                .first()
+            )
             if petugas:
-                role_label = "Petugas" if petugas.role == "petugas" else "Admin"
-                wilayah = f"Kel. {petugas.wilayah_kelurahan}" if petugas.wilayah_kelurahan else f"Kec. {petugas.wilayah_kecamatan}" if petugas.wilayah_kecamatan else "Surabaya"
-                return {
-                    "id": petugas.id,
-                    "name": petugas.nama_lengkap,
-                    "role_label": role_label,
-                    "wilayah": wilayah
-                }
-        
-        # Cari petugas yang cocok dengan wilayah warga
-        matched_petugas = None
-        
-        # Priority 1: Exact match kelurahan dan kecamatan
+                db.commit()
+                return _info_petugas(petugas)
+
+        matched = None
+
+        # Prioritas 1: kelurahan + kecamatan persis.
         if warga_kelurahan and warga_kecamatan:
-            matched_petugas = db.query(User).filter(
-                User.role == "petugas",
-                User.is_active == True,
-                User.wilayah_kelurahan == warga_kelurahan,
-                User.wilayah_kecamatan == warga_kecamatan
-            ).first()
-        
-        # Priority 2: Match kecamatan saja
-        if not matched_petugas and warga_kecamatan:
-            matched_petugas = db.query(User).filter(
-                User.role == "petugas",
-                User.is_active == True,
-                User.wilayah_kecamatan == warga_kecamatan
-            ).first()
-        
-        # Priority 3: Petugas aktif mana saja
-        if not matched_petugas:
-            matched_petugas = db.query(User).filter(
-                User.role == "petugas",
-                User.is_active == True
-            ).first()
-        
-        # Assign ke conversation
-        if matched_petugas:
-            conv.assigned_petugas_id = matched_petugas.id
+            matched = (
+                db.query(User)
+                .filter(
+                    User.role.in_(PETUGAS_ROLES),
+                    User.is_active == True,
+                    func.lower(User.wilayah_kelurahan) == warga_kelurahan.lower(),
+                    func.lower(User.wilayah_kecamatan) == warga_kecamatan.lower(),
+                )
+                .first()
+            )
+
+        # Prioritas 2: kecamatan saja.
+        if not matched and warga_kecamatan:
+            matched = (
+                db.query(User)
+                .filter(
+                    User.role.in_(PETUGAS_ROLES),
+                    User.is_active == True,
+                    func.lower(User.wilayah_kecamatan) == warga_kecamatan.lower(),
+                )
+                .first()
+            )
+
+        # Prioritas 3: petugas aktif mana saja.
+        if not matched:
+            matched = (
+                db.query(User)
+                .filter(User.role.in_(PETUGAS_ROLES), User.is_active == True)
+                .first()
+            )
+
+        if matched:
+            conversation.assigned_petugas_id = matched.id
             db.commit()
-            
-            role_label = "Petugas"
-            wilayah = f"Kel. {matched_petugas.wilayah_kelurahan}" if matched_petugas.wilayah_kelurahan else f"Kec. {matched_petugas.wilayah_kecamatan}" if matched_petugas.wilayah_kecamatan else "Surabaya"
-            
-            return {
-                "id": matched_petugas.id,
-                "name": matched_petugas.nama_lengkap,
-                "role_label": role_label,
-                "wilayah": wilayah
-            }
-        
+            return _info_petugas(matched)
+
+        db.commit()
         return None
-        
-    except Exception as e:
+    except Exception as e:  # pragma: no cover - defensif
         logger.error(f"Error assigning petugas: {e}")
+        db.rollback()
         return None
+
+
+def _info_petugas(petugas: User) -> dict:
+    if petugas.wilayah_kelurahan:
+        wilayah = f"Kel. {petugas.wilayah_kelurahan}"
+    elif petugas.wilayah_kecamatan:
+        wilayah = f"Kec. {petugas.wilayah_kecamatan}"
+    else:
+        wilayah = "Surabaya"
+    return {
+        "id": petugas.id,
+        "name": petugas.nama_lengkap,
+        "role_label": "Petugas"
+        if petugas.role in ("petugas", "petugas_pengangkut")
+        else "Admin",
+        "wilayah": wilayah,
+    }
+
+
+def generate_bot_reply(
+    db: Session,
+    warga: Warga,
+    conversation: ChatConversation,
+    message_text: str,
+) -> str:
+    """Buat balasan bot / tandai routing berdasarkan isi pesan warga."""
+    try:
+        text_lower = (message_text or "").lower().strip()
+        if not text_lower:
+            return None
+
+        warga_kelurahan = (warga.kelurahan or "").strip() if warga else ""
+        warga_kecamatan = (warga.kecamatan or "").strip() if warga else ""
+
+        # 1. Jadwal hari ini / jadwal pengambilan / jam petugas.
+        is_jadwal = any(
+            keyword in text_lower
+            for keyword in [
+                "jadwal",
+                "jam berapa",
+                "hari apa",
+                "kapan diangkut",
+                "kapan petugas",
+                "jam pengambilan",
+            ]
+        )
+        if is_jadwal:
+            if "hari ini" in text_lower:
+                return _reply_jadwal_hari_ini(
+                    db, warga, warga_kecamatan, warga_kelurahan
+                )
+            return _reply_jadwal_wilayah(db, warga_kecamatan, warga_kelurahan)
+
+        # 2. Wilayah saya / kapan petugas lewat.
+        if any(keyword in text_lower for keyword in ["wilayah", "kapan petugas", "petugas lewat"]):
+            return _reply_jadwal_wilayah(db, warga_kecamatan, warga_kelurahan)
+
+        # 3. Keluhan sampah (belum diangkut / menumpuk / bau / penuh / rusak).
+        keluhan_keywords = [
+            "belum diangkut",
+            "belum diambil",
+            "menumpuk",
+            "rusak",
+            "bocor",
+            "bau",
+            "penuh",
+            "tidak diangkut",
+        ]
+        if any(keyword in text_lower for keyword in keluhan_keywords):
+            if conversation:
+                assigned = _assign_petugas_untuk_conversation(
+                    db,
+                    conversation,
+                    warga_kecamatan,
+                    warga_kelurahan,
+                    conversation_type="keluhan",
+                )
+            else:
+                assigned = None
+
+            wilayah = _label_wilayah(warga_kecamatan, warga_kelurahan)
+            tujuan = (
+                f"{assigned['role_label']} {assigned['name']} ({assigned['wilayah']})"
+                if assigned
+                else "Admin"
+            )
+            return (
+                "**Laporan keluhan Anda sudah dicatat dan diteruskan.**\n\n"
+                f"📍 Wilayah: {wilayah}\n"
+                f"👤 Diteruskan ke: {tujuan}\n\n"
+                "Mohon tunggu balasan dari admin/petugas. Jika ada foto atau detail "
+                "tambahan (alamat/patokan), silakan kirim di chat ini."
+            )
+
+        # 4. Permintaan bicara dengan admin/petugas.
+        if any(
+            keyword in text_lower
+            for keyword in [
+                "chat ke admin",
+                "bicara",
+                "langsung",
+                "berbicara",
+                "admin",
+                "petugas",
+                "tolong",
+                "darurat",
+            ]
+        ):
+            if conversation:
+                assigned = _assign_petugas_untuk_conversation(
+                    db,
+                    conversation,
+                    warga_kecamatan,
+                    warga_kelurahan,
+                    conversation_type="bicara_langsung",
+                )
+            else:
+                assigned = None
+
+            if assigned:
+                return (
+                    "Permintaan Anda sudah dicatat dan **diteruskan ke "
+                    f"{assigned['role_label']} {assigned['name']} "
+                    f"({assigned['wilayah']})**. Petugas akan segera merespons "
+                    "percakapan Anda. Terima kasih."
+                )
+            return (
+                "Permintaan Anda sudah dicatat dan **diteruskan ke Admin**. "
+                "Admin akan segera merespons percakapan Anda. Terima kasih."
+            )
+
+        return None
+    except Exception as e:  # pragma: no cover - defensif
+        logger.error(f"Error in chatbot service: {e}")
+        return (
+            "Halo! Ada yang bisa saya bantu terkait jadwal pengambilan sampah "
+            "atau pelaporan wilayah?"
+        )
+
+
+def handle_bot_or_routing(db: Session, warga_id: int, message_text: str) -> str:
+    """Wrapper kompatibilitas untuk pemanggil lama."""
+    warga = db.query(Warga).filter(Warga.id == warga_id).first()
+    conv = (
+        db.query(ChatConversation)
+        .filter(
+            ChatConversation.warga_id == warga_id,
+            ChatConversation.status == "open",
+        )
+        .order_by(ChatConversation.updated_at.desc())
+        .first()
+    )
+    if not warga:
+        return None
+    return generate_bot_reply(db, warga, conv, message_text)
+
+
+def assign_petugas_by_wilayah(
+    db: Session,
+    warga_id: int,
+    warga_kelurahan: str,
+    warga_kecamatan: str,
+    conversation_type: str = "general",
+) -> dict:
+    """Wrapper kompatibilitas untuk pemanggil lama."""
+    conv = (
+        db.query(ChatConversation)
+        .filter(
+            ChatConversation.warga_id == warga_id,
+            ChatConversation.status == "open",
+        )
+        .order_by(ChatConversation.updated_at.desc())
+        .first()
+    )
+    if not conv:
+        return None
+    return _assign_petugas_untuk_conversation(
+        db, conv, warga_kecamatan, warga_kelurahan, conversation_type
+    )
