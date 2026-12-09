@@ -3,6 +3,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { api, authService, API_BASE_URL } from '../api/client';
 import './PetugasTpsDashboard.css';
+import logoSipetasanImg from '../assets/images/logo_sipetasan.png';
 
 // Circular progress component for capacity ring
 function CircularProgressGauge({ percentage, size = 68, strokeWidth = 7, color }) {
@@ -334,7 +335,9 @@ export default function PetugasTpsDashboard({ onLogout, currentUser }) {
         <div>
           {/* Logo Brand */}
           <div className="tps-sidebar-brand">
-            <div className="tps-brand-badge">SI</div>
+            <div className="tps-brand-badge sipetasan-logo-box">
+              <img src={logoSipetasanImg} alt="Logo SI-Petasan" />
+            </div>
             <div className="tps-brand-texts">
               <span className="tps-brand-title">SI-PETASAN</span>
               <span className="tps-brand-subtitle">PETUGAS TPS</span>

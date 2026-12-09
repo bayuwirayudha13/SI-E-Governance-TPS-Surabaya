@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { api, authService, API_BASE_URL } from "../api/client";
+import logoSipetasanImg from "../assets/images/logo_sipetasan.png";
 
 const DEFAULT_KECAMATAN = [
   "Asemrowo",
@@ -1194,27 +1195,15 @@ export default function AuthPage({
         <div className="auth-left-content">
           {/* BRAND */}
           <div className="auth-brand-badge">
-            <div className="auth-brand-icon">
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M12 2a8 8 0 0 0-8 8c0 5.25 8 12 8 12s8-6.75 8-12a8 8 0 0 0-8-8z" />
-                <circle cx="12" cy="10" r="3" />
-              </svg>
+            <div className="auth-brand-icon auth-brand-icon-img">
+              <img src={logoSipetasanImg} alt="Logo SI-Petasan" />
             </div>
 
             <div>
               <div className="auth-brand-name">SiPetasan</div>
 
               <div className="auth-brand-subtitle">
-                Sistem Manajemen Sampah Kelurahan
+                Sistem Informasi Pemetaan Kapasitas TPS Surabaya
               </div>
             </div>
           </div>

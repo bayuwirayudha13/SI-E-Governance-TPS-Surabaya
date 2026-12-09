@@ -3,6 +3,7 @@ import "./PetugasPanel.css";
 import DriverRouteMap from "./DriverRouteMap";
 import { api, authService, API_BASE_URL } from "../api/client";
 import { Html5Qrcode } from "html5-qrcode";
+import logoSipetasanImg from "../assets/images/logo_sipetasan.png";
 
 // Mengatasi URL foto Supabase dan URL foto lokal/relatif
 const resolveFotoUrl = (fotoUrl) => {
@@ -273,7 +274,6 @@ export default function PetugasPanel({
   const [isCameraActive, setIsCameraActive] = useState(false);
   const [scannedWarga, setScannedWarga] = useState(null);
   const [scannedToken, setScannedToken] = useState("");
-  const [manualQrInput, setManualQrInput] = useState("");
   const [weightInput, setWeightInput] = useState("3.5");
   const [selectedCondition, setSelectedCondition] = useState("Bersih");
   const [officerNote, setOfficerNote] = useState("");
@@ -305,7 +305,7 @@ export default function PetugasPanel({
     setScanError("");
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       setScanError(
-        "Browser tidak dukung kamera. Pakai Upload Gambar QR atau input manual di bawah.",
+        "Browser tidak mendukung akses kamera. Gunakan browser modern seperti Chrome/Edge terbaru.",
       );
       return;
     }
@@ -316,7 +316,7 @@ export default function PetugasPanel({
       window.location.hostname !== "127.0.0.1"
     ) {
       setScanError(
-        "Kamera butuh HTTPS. Pakai Upload Gambar QR atau input manual.",
+        "Akses kamera membutuhkan koneksi HTTPS atau localhost.",
       );
       return;
     }
@@ -370,13 +370,12 @@ export default function PetugasPanel({
         msg =
           "Izin kamera ditolak. Klik ikon gembok di address bar → izinkan kamera, lalu coba lagi.";
       else if (msg.includes("NotFoundError") || msg.includes("NotFound"))
-        msg =
-          "Kamera tidak ditemukan. Pakai Upload Gambar QR atau input manual.";
+        msg = "Kamera tidak ditemukan pada perangkat ini.";
       else if (msg.includes("NotReadableError"))
         msg =
           "Kamera sedang dipakai aplikasi lain. Tutup aplikasi lain lalu coba lagi.";
       else if (msg.includes("OverconstrainedError"))
-        msg = "Kamera tidak cocok. Coba lagi atau pakai Upload Gambar.";
+        msg = "Kamera tidak cocok atau tidak mendukung konfigurasi scan.";
       setScanError(msg);
       setIsCameraActive(false);
       if (html5QrRef.current) {
@@ -393,33 +392,6 @@ export default function PetugasPanel({
         streamRef.current = null;
       }
     }
-  };
-
-  // Upload gambar QR sebagai fallback kamera (sangat berguna di laptop)
-  const handleFileQrScan = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setScanError("");
-    try {
-      const qr = new Html5Qrcode("reader");
-      const decoded = await qr.scanFile(file, true);
-      const token = (decoded || "").trim();
-      if (!token) throw new Error("QR tidak terbaca dari gambar");
-      setScannedToken(token);
-      await validateQrToken(token);
-      // scanFile tidak perlu stop kamera, tapi clear
-      try {
-        await qr.clear();
-      } catch {}
-      showToast("QR dari gambar berhasil dibaca!");
-    } catch (err) {
-      console.error("[SCAN FILE ERROR]", err);
-      setScanError(
-        "Gagal baca QR dari gambar. Pastikan foto QR jelas dan tidak blur.",
-      );
-    }
-    // reset input biar bisa pilih file yang sama lagi
-    e.target.value = "";
   };
 
   // Fallback parser client-side jika backend belum update / QR bentuk text SI-PETASAN
@@ -583,16 +555,6 @@ export default function PetugasPanel({
     showToast(`QR ${wargaFinal.displayName} berhasil dipindai!`);
   };
 
-  const handleManualScan = async () => {
-    const token = manualQrInput.trim();
-    if (!token) {
-      setScanError("Masukkan kode / teks QR dulu");
-      return;
-    }
-    setScannedToken(token);
-    await validateQrToken(token);
-  };
-
   const stopCamera = async () => {
     if (html5QrRef.current) {
       try {
@@ -610,43 +572,6 @@ export default function PetugasPanel({
     const el = document.getElementById("reader");
     if (el) el.style.display = "none";
     setIsCameraActive(false);
-  };
-
-  // Trigger Demo Scan (as shown in button "Gunakan Kode Setoran Aktif untuk Demo")
-  const handleTriggerDemo = () => {
-    const raw = queueList[0] || {
-      id: 8,
-      setoran_id: 8,
-      number: "08",
-      name: "Warga Sukamaju",
-      address: "RT 03 · Jl. Mawar",
-      category: "PETE, HDPE",
-      estimatedKg: 3.5,
-      kode: "SP-2025-0042",
-    };
-    const kelFromName = raw.kelurahan || wilayahKelurahan || "Sukamaju";
-    const alamatFromRaw = raw.alamatRumah || raw.address || "RT 03 · Jl. Mawar";
-    const currentActive = {
-      ...raw,
-      id: raw.id || 8,
-      kode: raw.kode || "SP-2025-0042",
-      name: raw.name || "Warga Sukamaju",
-      displayName: raw.name || "Warga Sukamaju",
-      kelurahan: kelFromName,
-      alamatRumah: alamatFromRaw,
-      address: alamatFromRaw.startsWith("RT")
-        ? alamatFromRaw
-        : `RT 03 · ${alamatFromRaw}`,
-      jenis_sampah: raw.category || "PETE, HDPE",
-      berat_laporan: String(raw.estimatedKg || 3.5),
-    };
-    setScannedWarga(currentActive);
-    setWeightInput(currentActive.berat_laporan);
-    setSelectedCondition("Bersih");
-    setScannedToken(currentActive.kode);
-    setScanStep("verified");
-    stopCamera();
-    showToast(`Mode Demo: ${currentActive.displayName} terdeteksi!`);
   };
 
   const handleFotoChange = (e) => {
@@ -865,7 +790,9 @@ export default function PetugasPanel({
               window.scrollTo({ top: 0, behavior: "smooth" });
             }}
           >
-            <div className="petugas-mobile-logo-icon">SI</div>
+            <div className="petugas-mobile-logo-icon sipetasan-logo-box">
+              <img src={logoSipetasanImg} alt="Logo SI-Petasan" />
+            </div>
             <div className="petugas-mobile-brand-title">
               <span>SI-Petasan</span>
               <span className="brand-badge-country">SBY</span>
@@ -933,20 +860,14 @@ export default function PetugasPanel({
             style={{ cursor: "pointer" }}
           >
             <div
-              className="logo-icon"
+              className="logo-icon sipetasan-logo-box"
               style={{
-                background: "#0a5c36",
-                color: "#fff",
-                width: "30px",
-                height: "30px",
+                width: "32px",
+                height: "32px",
                 borderRadius: "8px",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontWeight: "bold",
               }}
             >
-              SI
+              <img src={logoSipetasanImg} alt="Logo SI-Petasan" />
             </div>
             <div className="brand-text-wrap">
               <span className="brand-title">SI-Petasan</span>
@@ -1188,23 +1109,8 @@ export default function PetugasPanel({
               onClick={() => setActiveMenu("tugas")}
               title="SI-PETASAN"
             >
-              <div className="petugas-logo-icon">
-                {/* Truck SVG Icon matching the mockups */}
-                <svg
-                  width="22"
-                  height="22"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <rect x="1" y="3" width="15" height="13" rx="1" />
-                  <polygon points="16 8 20 8 23 11 23 16 16 16 16 8" />
-                  <circle cx="5.5" cy="18.5" r="2.5" />
-                  <circle cx="18.5" cy="18.5" r="2.5" />
-                </svg>
+              <div className="petugas-logo-icon sipetasan-logo-box">
+                <img src={logoSipetasanImg} alt="Logo SI-Petasan" />
               </div>
               {!isSidebarCollapsed && (
                 <div className="petugas-brand-info">
@@ -2519,117 +2425,6 @@ export default function PetugasPanel({
                         </div>
                       </div>
 
-                      {/* Fallback: Upload gambar QR + Manual input */}
-                      <div
-                        style={{
-                          display: "flex",
-                          gap: "8px",
-                          marginBottom: "10px",
-                          alignItems: "stretch",
-                          flexWrap: "wrap",
-                        }}
-                      >
-                        <label
-                          style={{
-                            padding: "10px 14px",
-                            background: "#f0fdf4",
-                            border: "1px solid #bbf7d0",
-                            borderRadius: "8px",
-                            fontWeight: 700,
-                            fontSize: "0.84rem",
-                            color: "#0a5c36",
-                            cursor: "pointer",
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: "6px",
-                          }}
-                        >
-                          📁 Upload Gambar QR
-                          <input
-                            id="qr-file-input"
-                            type="file"
-                            accept="image/*"
-                            onChange={handleFileQrScan}
-                            style={{ display: "none" }}
-                          />
-                        </label>
-                        <label
-                          style={{
-                            padding: "10px 14px",
-                            background: "#ecfdf5",
-                            border: "1px solid #a7f3d0",
-                            borderRadius: "8px",
-                            fontWeight: 700,
-                            fontSize: "0.84rem",
-                            color: "#047857",
-                            cursor: "pointer",
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: "6px",
-                          }}
-                        >
-                          📸 Jepret Foto QR (HP)
-                          <input
-                            type="file"
-                            accept="image/*"
-                            capture="environment"
-                            onChange={handleFileQrScan}
-                            style={{ display: "none" }}
-                          />
-                        </label>
-                        <span
-                          style={{
-                            fontSize: "0.82rem",
-                            color: "#64748b",
-                            alignSelf: "center",
-                          }}
-                        >
-                          atau
-                        </span>
-                        <div
-                          style={{
-                            flex: 1,
-                            minWidth: "180px",
-                            display: "flex",
-                            gap: "8px",
-                          }}
-                        >
-                          <input
-                            type="text"
-                            placeholder="Tempel teks QR (SP-2025-0042)..."
-                            value={manualQrInput}
-                            onChange={(e) => setManualQrInput(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") handleManualScan();
-                            }}
-                            style={{
-                              flex: 1,
-                              padding: "10px 12px",
-                              border: "1.5px solid #e2e8f0",
-                              borderRadius: "8px",
-                              fontSize: "0.86rem",
-                              outline: "none",
-                            }}
-                          />
-                          <button
-                            type="button"
-                            onClick={handleManualScan}
-                            style={{
-                              padding: "0 16px",
-                              background: "#0a5c36",
-                              color: "#fff",
-                              border: "none",
-                              borderRadius: "8px",
-                              fontWeight: 700,
-                              fontSize: "0.85rem",
-                              cursor: "pointer",
-                            }}
-                          >
-                            Scan
-                          </button>
-                        </div>
-                      </div>
-
                       {scanError === "blocked_http_ip" ? (
                         <div
                           style={{
@@ -2703,26 +2498,6 @@ export default function PetugasPanel({
                             >
                               🚀 Buka di Localhost (Kamera Langsung Aktif)
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const el =
-                                  document.getElementById("qr-file-input");
-                                if (el) el.click();
-                              }}
-                              style={{
-                                background: "#ffffff",
-                                color: "#0a5c36",
-                                border: "1.5px solid #0a5c36",
-                                padding: "8px 14px",
-                                borderRadius: "8px",
-                                fontWeight: 600,
-                                fontSize: "0.84rem",
-                                cursor: "pointer",
-                              }}
-                            >
-                              📁 Pilih Gambar QR
-                            </button>
                           </div>
                         </div>
                       ) : scanError ? (
@@ -2763,24 +2538,6 @@ export default function PetugasPanel({
                               ? "Hentikan Kamera"
                               : "Mulai Scan Kamera"}
                           </span>
-                        </button>
-
-                        <button
-                          type="button"
-                          className="petugas-btn-secondary"
-                          onClick={handleTriggerDemo}
-                        >
-                          <svg
-                            width="18"
-                            height="18"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                          >
-                            <polygon points="5 3 19 12 5 21 5 3" />
-                          </svg>
-                          <span>Gunakan Kode Setoran Aktif untuk Demo</span>
                         </button>
                       </div>
                     </div>

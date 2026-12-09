@@ -8,6 +8,7 @@ import pandawaraImg from '../assets/images/berita_pandawara.jpg';
 import kaliTebuImg from '../assets/images/berita_kali_tebu.jpg';
 import bankSampahImg from '../assets/images/bank_sampah.jpg';
 import pilahAsnImg from '../assets/images/berita_pilah_asn.jpg';
+import logoSipetasanImg from '../assets/images/logo_sipetasan.png';
 
 const SURABAYA_CENTER = [-7.2575, 112.7521];
 const getLocalDateTimeInput = () => {
@@ -316,7 +317,9 @@ export default function PetugasTpsPanel({ onLogout, currentUser }) {
       <aside className={`tps-sidebar ${mobileMenuOpen ? 'open' : ''}`}>
         <div>
           <div className="tps-sidebar-brand">
-            <div className="tps-brand-badge">SI</div>
+            <div className="tps-brand-badge sipetasan-logo-box">
+              <img src={logoSipetasanImg} alt="Logo SI-Petasan" />
+            </div>
             <div className="tps-brand-texts">
               <span className="tps-brand-title">SI-PETASAN</span>
               <span className="tps-brand-subtitle">PETUGAS TPS</span>

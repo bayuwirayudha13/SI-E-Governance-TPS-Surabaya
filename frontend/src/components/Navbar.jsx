@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { IconMapPin, IconLeaf, IconZap, IconNewspaper, IconRecycle, IconGift } from './common/AppIcons';
+import logoSipetasanImg from '../assets/images/logo_sipetasan.png';
 
 const NAV_ITEMS = [
   { id: 'beranda', label: 'Beranda' },
@@ -118,11 +119,8 @@ export default function Navbar({
               id="brand-logo"
               onClick={(e) => handleNavClick(e, 'beranda')}
             >
-              <div className="logo-icon">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M12 2a10 10 0 0 0-7.07 17.07A10 10 0 0 0 12 22a10 10 0 0 0 7.07-2.93A10 10 0 0 0 12 2z"/>
-                  <path d="M12 6v6l4 2"/>
-                </svg>
+              <div className="logo-icon logo-icon-img">
+                <img src={logoSipetasanImg} alt="Logo SI-Petasan" />
               </div>
               <div className="brand-text-wrap">
                 <span className="brand-title">SI-Petasan</span>
@@ -245,11 +243,8 @@ export default function Navbar({
             className="brand-logo drawer-brand-logo"
             onClick={(e) => handleNavClick(e, 'beranda')}
           >
-            <div className="logo-icon">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M12 2a10 10 0 0 0-7.07 17.07A10 10 0 0 0 12 22a10 10 0 0 0 7.07-2.93A10 10 0 0 0 12 2z"/>
-                <path d="M12 6v6l4 2"/>
-              </svg>
+            <div className="logo-icon logo-icon-img">
+              <img src={logoSipetasanImg} alt="Logo SI-Petasan" />
             </div>
             <div className="brand-text-wrap">
               <span className="brand-title">SI-Petasan</span>

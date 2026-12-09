@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { API_BASE_URL } from "../api/client";
 import "./WargaPanel.css";
+import logoSipetasanImg from "../assets/images/logo_sipetasan.png";
 
 const PLASTIC_TYPES = [
   {
@@ -185,7 +186,9 @@ export default function WargaPanelAPI({ onLogout, wargaId = 12 }) {
       <aside className="warga-sidebar">
         <div>
           <div className="warga-logo-badge">
-            <div className="warga-logo-icon">SI</div>
+            <div className="warga-logo-icon sipetasan-logo-box">
+              <img src={logoSipetasanImg} alt="Logo SI-Petasan" />
+            </div>
             <div>
               <div className="warga-brand-name">SI-PETASAN</div>
               <div className="warga-brand-sub">KELURAHAN SUKAMAJU</div>

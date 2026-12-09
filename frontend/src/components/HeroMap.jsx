@@ -27,8 +27,6 @@ export default function HeroMap({ onOpenTpsModal, onOpenDetail, onOpenReport }) 
   const tpsDataRef = useRef([]);
   const actionsRef = useRef({});
 
-  const [mapType, setMapType] = useState('osm'); // 'osm' | 'satellite'
-  const [filterStatus, setFilterStatus] = useState('Semua'); // 'Semua' | 'Aman' | 'Waspada' | 'Kritis'
   const [tpsData, setTpsData] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -146,39 +144,14 @@ export default function HeroMap({ onOpenTpsModal, onOpenDetail, onOpenReport }) 
     }
   }, []);
 
-  // Update Tile Layer when mapType changes
-  useEffect(() => {
-    if (!mapInstanceRef.current) return;
-
-    if (tileLayerRef.current) {
-      mapInstanceRef.current.removeLayer(tileLayerRef.current);
-    }
-
-    const currentTileConfig = TILE_URLS[mapType] || TILE_URLS.osm;
-    const newTile = L.tileLayer(currentTileConfig.url, {
-      maxZoom: 19,
-      attribution: currentTileConfig.attribution
-    }).addTo(mapInstanceRef.current);
-
-    tileLayerRef.current = newTile;
-  }, [mapType]);
-
-  // Update Markers when filterStatus or tpsData changes
+  // Update Markers when tpsData changes
   useEffect(() => {
     if (!mapInstanceRef.current || !markersLayerRef.current || isLoading) return;
 
     const markersGroup = markersLayerRef.current;
     markersGroup.clearLayers();
 
-    const filtered = tpsData.filter((tps) => {
-      if (filterStatus === 'Semua') return true;
-      if (filterStatus === 'Aman') return tps.status_kapasitas === 'Aman' || tps.status === 'Hijau';
-      if (filterStatus === 'Waspada') return tps.status_kapasitas === 'Waspada' || tps.status === 'Kuning';
-      if (filterStatus === 'Kritis') return tps.status_kapasitas === 'Kritis' || tps.status === 'Merah';
-      return true;
-    });
-
-    filtered.forEach((tps) => {
+    tpsData.forEach((tps) => {
       const lat = parseFloat(tps.latitude || tps.lat);
       const lng = parseFloat(tps.longitude || tps.lng);
       
@@ -262,80 +235,10 @@ export default function HeroMap({ onOpenTpsModal, onOpenDetail, onOpenReport }) 
 
       marker.addTo(markersGroup);
     });
-  }, [filterStatus, tpsData, isLoading]);
-
-  // Reset view to center of Surabaya
-  const handleResetView = () => {
-    if (mapInstanceRef.current) {
-      mapInstanceRef.current.flyTo(SURABAYA_CENTER, DEFAULT_ZOOM, {
-        duration: 1.2
-      });
-    }
-  };
+  }, [tpsData, isLoading]);
 
   return (
     <div className="hero-map-wrapper">
-      {/* Top Floating Bar: Status Legend & Layer Switcher */}
-      <div className="map-status-bar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span style={{ fontWeight: 700, color: '#ffffff', letterSpacing: '-0.01em' }}>
-            OpenStreetMap (OSM) Surabaya
-          </span>
-        </div>
-
-        {/* Legend Indicators */}
-        <div className="map-status-indicators" style={{ fontSize: '0.76rem' }}>
-          <span title="Daya tampung aman"><span className="status-dot green"></span>Aman (&le;60%)</span>
-          <span title="Mendekati batas"><span className="status-dot yellow"></span>Waspada (61-79%)</span>
-          <span title="Perlu pengangkutan segera"><span className="status-dot red"></span>Kritis (&ge;80%)</span>
-        </div>
-      </div>
-
-      {/* Filter & Layer Controls Overlay */}
-      <div className="osm-map-controls-overlay">
-        {/* Layer Mode Switcher: OSM Standard vs Satellite */}
-        <div className="osm-mode-switcher">
-          <button
-            type="button"
-            className={`osm-mode-btn ${mapType === 'osm' ? 'active' : ''}`}
-            onClick={() => setMapType('osm')}
-            title="Tampilkan peta OpenStreetMap standar"
-          >
-            OSM Standar
-          </button>
-          <button
-            type="button"
-            className={`osm-mode-btn ${mapType === 'satellite' ? 'active' : ''}`}
-            onClick={() => setMapType('satellite')}
-            title="Tampilkan peta citra satelit OpenStreetMap"
-          >
-            OSM Satelit
-          </button>
-        </div>
-
-        {/* Status Filters */}
-        <div className="osm-filter-chips">
-          {['Semua', 'Aman', 'Waspada', 'Kritis'].map((status) => (
-            <button
-              key={status}
-              type="button"
-              className={`osm-filter-chip ${filterStatus === status ? 'active' : ''}`}
-              onClick={() => setFilterStatus(status)}
-            >
-              {status}
-            </button>
-          ))}
-          <button
-            type="button"
-            className="osm-reset-btn"
-            onClick={handleResetView}
-            title="Kembalikan posisi peta ke pusat Kota Surabaya"
-          >
-            Reset
-          </button>
-        </div>
-      </div>
-
       {/* Leaflet OpenStreetMap Container */}
       <div
         ref={mapContainerRef}

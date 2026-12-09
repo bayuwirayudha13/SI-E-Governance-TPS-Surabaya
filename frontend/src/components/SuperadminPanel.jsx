@@ -4,6 +4,7 @@ import MonitoringVerificationPanel from "./MonitoringVerificationPanel";
 import TpsMapSuperadmin from "./TpsMapSuperadmin";
 import SearchableSelect from "./common/SearchableSelect";
 import "./common/SearchableSelect.css";
+import logoSipetasanImg from "../assets/images/logo_sipetasan.png";
 import {
   IconUsers,
   IconTrendingUp,
@@ -1226,11 +1227,8 @@ export default function SuperadminPanel({
               window.scrollTo({ top: 0, behavior: "smooth" });
             }}
           >
-            <div
-              className="admin-mobile-logo-icon"
-              style={{ background: "#059669" }}
-            >
-              SA
+            <div className="admin-mobile-logo-icon sipetasan-logo-box">
+              <img src={logoSipetasanImg} alt="Logo SI-Petasan" />
             </div>
             <div className="admin-mobile-brand-title">
               <span>SI-Petasan</span>
@@ -1318,20 +1316,14 @@ export default function SuperadminPanel({
             }}
           >
             <div
+              className="sipetasan-logo-box"
               style={{
-                background: "#059669",
-                color: "#fff",
-                width: "30px",
-                height: "30px",
+                width: "32px",
+                height: "32px",
                 borderRadius: "8px",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontWeight: "bold",
-                fontSize: "0.85rem",
               }}
             >
-              SA
+              <img src={logoSipetasanImg} alt="Logo SI-Petasan" />
             </div>
             <div style={{ display: "flex", flexDirection: "column" }}>
               <span
@@ -1603,8 +1595,8 @@ export default function SuperadminPanel({
       >
         <div className="admin-logo-badge">
           <div className="admin-logo-left">
-            <div className="admin-logo-icon" title="SI-PETASAN">
-              SA
+            <div className="admin-logo-icon sipetasan-logo-box" title="SI-PETASAN">
+              <img src={logoSipetasanImg} alt="Logo SI-Petasan" />
             </div>
             {!isSidebarCollapsed && (
               <div className="admin-brand-info">

@@ -23,6 +23,7 @@ import { api, API_BASE_URL } from "../api/client";
 import danaLogoImg from "../assets/ewallet/dana.png";
 import ovoLogoImg from "../assets/ewallet/ovo_badge.png";
 import gopayLogoImg from "../assets/ewallet/gopay.png";
+import logoSipetasanImg from "../assets/images/logo_sipetasan.png";
 import shopeepayLogoImg from "../assets/ewallet/shopeepay.png";
 import KelurahanMap from "./KelurahanMap";
 import WargaChat from "./WargaChat";
@@ -1576,7 +1577,9 @@ export default function WargaPanel({ onLogout, wargaId, currentUser }) {
               window.scrollTo({ top: 0, behavior: "smooth" });
             }}
           >
-            <div className="warga-mobile-logo-icon">SI</div>
+            <div className="warga-mobile-logo-icon sipetasan-logo-box">
+              <img src={logoSipetasanImg} alt="Logo SI-Petasan" />
+            </div>
             <div className="warga-mobile-brand-title">
               <span>SI-Petasan</span>
               <span className="brand-badge-country">SBY</span>
@@ -1646,20 +1649,14 @@ export default function WargaPanel({ onLogout, wargaId, currentUser }) {
             style={{ cursor: "pointer" }}
           >
             <div
-              className="logo-icon"
+              className="logo-icon sipetasan-logo-box"
               style={{
-                background: "#16a34a",
-                color: "#fff",
-                width: "30px",
-                height: "30px",
+                width: "32px",
+                height: "32px",
                 borderRadius: "8px",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontWeight: "bold",
               }}
             >
-              SI
+              <img src={logoSipetasanImg} alt="Logo SI-Petasan" />
             </div>
             <div className="brand-text-wrap">
               <span className="brand-title">SI-Petasan</span>
@@ -2076,8 +2073,8 @@ export default function WargaPanel({ onLogout, wargaId, currentUser }) {
         <div>
           <div className="warga-logo-badge">
             <div className="warga-logo-left">
-              <div className="warga-logo-icon" title="SI-PETASAN">
-                SI
+              <div className="warga-logo-icon sipetasan-logo-box" title="SI-PETASAN">
+                <img src={logoSipetasanImg} alt="Logo SI-Petasan" />
               </div>
               {!isSidebarCollapsed && (
                 <div className="warga-brand-info">
@@ -4425,38 +4422,6 @@ export default function WargaPanel({ onLogout, wargaId, currentUser }) {
                           <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><IconMegaphone size={15} /> Lapor Kendala</span>
                         </button>
                       </div>
-                    </div>
-
-                    {/* Card 2: Recommendation Info Banner */}
-                    <div
-                      className={`warga-recommendation-card ${selectedTps.statusColor}`}
-                    >
-                      <div className="warga-rec-icon-box">
-                        {selectedTps.statusColor === "green" && <IconCheck size={20} />}
-                        {selectedTps.statusColor === "yellow" && <IconAlert size={20} />}
-                        {selectedTps.statusColor === "red" && <IconX size={20} />}
-                        {selectedTps.statusColor === "gray" && <IconInfo size={20} />}
-                      </div>
-                      <h5 className="warga-rec-title">
-                        {selectedTps.statusColor === "green" &&
-                          "TPS ini aman untuk disetor!"}
-                        {selectedTps.statusColor === "yellow" &&
-                          "Kapasitas Mendekati Batas!"}
-                        {selectedTps.statusColor === "red" &&
-                          "TPS Sedang Overload!"}
-                        {selectedTps.statusColor === "gray" &&
-                          "Data kapasitas belum tersedia"}
-                      </h5>
-                      <p className="warga-rec-desc">
-                        {selectedTps.statusColor === "green" &&
-                          `Kapasitas penampungan di ${selectedTps.nama} masih dalam kondisi aman. Anda dapat menyetorkan sampah langsung hari ini.`}
-                        {selectedTps.statusColor === "yellow" &&
-                          `Kapasitas sudah mencapai ${selectedTps.capacity}%. Disarankan menyetorkan sampah sebelum jam sibuk pukul 12:00 WIB.`}
-                        {selectedTps.statusColor === "red" &&
-                          `Kapasitas TPS ini mencapai ${selectedTps.capacity}%. Pertimbangkan TPS lain di Kecamatan ${displayKecamatanRaw} yang memiliki kapasitas lebih rendah.`}
-                        {selectedTps.statusColor === "gray" &&
-                          "Belum ada laporan monitoring yang disetujui Admin atau Superadmin untuk TPS ini."}
-                      </p>
                     </div>
                   </>
                 ) : (
